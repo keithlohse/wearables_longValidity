@@ -1921,5 +1921,6 @@ mv_results_boot[, c("type", "clinical", "accel",
 
 plan(sequential)  # close the worker sessions
 
+saveRDS(mv_results_boot,  "mv_results_boot.rds")
 # write.csv(mv_results_boot, "mv_results_boot.csv", row.names = FALSE)
 
