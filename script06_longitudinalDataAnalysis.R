@@ -882,7 +882,7 @@ m_07_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 08. promis_ul x PC1
+# 4.1.8. promis_ul x PC1
 # -----------------------------------------------------------------------------
 # 08a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_08_total <- make_long(Dat2, clin = "promis_ul", acc = "PC1")
@@ -911,7 +911,7 @@ m_08_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 09. promis_ul x PC2
+# 4.19. promis_ul x PC2
 # -----------------------------------------------------------------------------
 # 09a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_09_total <- make_long(Dat2, clin = "promis_ul", acc = "PC2")
@@ -941,11 +941,11 @@ m_09_within <- lme(
 
 
 # #############################################################################
-# CLINICAL OUTCOME: mal_aou
+# 4.2.CLINICAL OUTCOME: mal_aou ----
 # #############################################################################
 
 # -----------------------------------------------------------------------------
-# 10. mal_aou x use_ratio
+# 4.2.10. mal_aou x use_ratio ----
 # -----------------------------------------------------------------------------
 # 10a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_10_total <- make_long(Dat2, clin = "mal_aou", acc = "use_ratio")
@@ -974,7 +974,7 @@ m_10_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 11. mal_aou x variation_ratio
+# 4.2.11. mal_aou x variation_ratio
 # -----------------------------------------------------------------------------
 # 11a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_11_total <- make_long(Dat2, clin = "mal_aou", acc = "variation_ratio")
@@ -1003,7 +1003,7 @@ m_11_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 12. mal_aou x simple_magnitude_ratio
+# 4.2.12. mal_aou x simple_magnitude_ratio ----
 # -----------------------------------------------------------------------------
 # 12a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_12_total <- make_long(Dat2, clin = "mal_aou", acc = "simple_magnitude_ratio")
@@ -1032,7 +1032,7 @@ m_12_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 13. mal_aou x np_time
+# 4.2.13. mal_aou x np_time ----
 # -----------------------------------------------------------------------------
 # 13a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_13_total <- make_long(Dat2, clin = "mal_aou", acc = "np_time")
@@ -1061,7 +1061,7 @@ m_13_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 14. mal_aou x np_only_time
+# 4.2.14. mal_aou x np_only_time ----
 # -----------------------------------------------------------------------------
 # 14a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_14_total <- make_long(Dat2, clin = "mal_aou", acc = "np_only_time")
@@ -1090,7 +1090,7 @@ m_14_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 15. mal_aou x np_magnitude
+# 4.2.15. mal_aou x np_magnitude ----
 # -----------------------------------------------------------------------------
 # 15a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_15_total <- make_long(Dat2, clin = "mal_aou", acc = "np_magnitude")
@@ -1119,7 +1119,7 @@ m_15_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 16. mal_aou x np_magnitude_sd
+# 4.2.16. mal_aou x np_magnitude_sd ----
 # -----------------------------------------------------------------------------
 # 16a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_16_total <- make_long(Dat2, clin = "mal_aou", acc = "np_magnitude_sd")
@@ -1148,7 +1148,7 @@ m_16_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 17. mal_aou x PC1
+# 4.2.17. mal_aou x PC1 ----
 # -----------------------------------------------------------------------------
 # 17a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_17_total <- make_long(Dat2, clin = "mal_aou", acc = "PC1")
@@ -1177,7 +1177,7 @@ m_17_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 18. mal_aou x PC2
+# 4.2.18. mal_aou x PC2 ----
 # -----------------------------------------------------------------------------
 # 18a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_18_total <- make_long(Dat2, clin = "mal_aou", acc = "PC2")
@@ -1207,11 +1207,11 @@ m_18_within <- lme(
 
 
 # #############################################################################
-# CLINICAL OUTCOME: dash_dissym
+# 4.3. CLINICAL OUTCOME: dash_dissym ----
 # #############################################################################
 
 # -----------------------------------------------------------------------------
-# 19. dash_dissym x use_ratio
+# 4.3.19. dash_dissym x use_ratio ----
 # -----------------------------------------------------------------------------
 # 19a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_19_total <- make_long(Dat2, clin = "dash_dissym", acc = "use_ratio")
@@ -1240,7 +1240,7 @@ m_19_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 20. dash_dissym x variation_ratio
+# 4.3.20. dash_dissym x variation_ratio ----
 # -----------------------------------------------------------------------------
 # 20a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_20_total <- make_long(Dat2, clin = "dash_dissym", acc = "variation_ratio")
@@ -1269,7 +1269,7 @@ m_20_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 21. dash_dissym x simple_magnitude_ratio
+# 4.3.21. dash_dissym x simple_magnitude_ratio ----
 # -----------------------------------------------------------------------------
 # 21a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_21_total <- make_long(Dat2, clin = "dash_dissym", acc = "simple_magnitude_ratio")
@@ -1298,7 +1298,7 @@ m_21_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 22. dash_dissym x np_time
+# 4.3.22. dash_dissym x np_time ----
 # -----------------------------------------------------------------------------
 # 22a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_22_total <- make_long(Dat2, clin = "dash_dissym", acc = "np_time")
@@ -1327,7 +1327,7 @@ m_22_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 23. dash_dissym x np_only_time
+# 4.3.23. dash_dissym x np_only_time ----
 # -----------------------------------------------------------------------------
 # 23a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_23_total <- make_long(Dat2, clin = "dash_dissym", acc = "np_only_time")
@@ -1356,7 +1356,7 @@ m_23_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 24. dash_dissym x np_magnitude
+# 4.3.24. dash_dissym x np_magnitude ----
 # -----------------------------------------------------------------------------
 # 24a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_24_total <- make_long(Dat2, clin = "dash_dissym", acc = "np_magnitude")
@@ -1385,7 +1385,7 @@ m_24_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 25. dash_dissym x np_magnitude_sd
+# 4.3.25. dash_dissym x np_magnitude_sd ----
 # -----------------------------------------------------------------------------
 # 25a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_25_total <- make_long(Dat2, clin = "dash_dissym", acc = "np_magnitude_sd")
@@ -1414,7 +1414,7 @@ m_25_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 26. dash_dissym x PC1
+# 4.3.26. dash_dissym x PC1 ----
 # -----------------------------------------------------------------------------
 # 26a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_26_total <- make_long(Dat2, clin = "dash_dissym", acc = "PC1")
@@ -1443,7 +1443,7 @@ m_26_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 27. dash_dissym x PC2
+# 4.3.27. dash_dissym x PC2 ----
 # -----------------------------------------------------------------------------
 # 27a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_27_total <- make_long(Dat2, clin = "dash_dissym", acc = "PC2")
@@ -1473,11 +1473,11 @@ m_27_within <- lme(
 
 
 # #############################################################################
-# CLINICAL OUTCOME: acs_globalscore
+# 4.4. CLINICAL OUTCOME: acs_globalscore ----
 # #############################################################################
 
 # -----------------------------------------------------------------------------
-# 28. acs_globalscore x use_ratio
+# 4.4.28. acs_globalscore x use_ratio ----
 # -----------------------------------------------------------------------------
 # 28a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_28_total <- make_long(Dat2, clin = "acs_globalscore", acc = "use_ratio")
@@ -1506,7 +1506,7 @@ m_28_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 29. acs_globalscore x variation_ratio
+# 4.4.29. acs_globalscore x variation_ratio ----
 # -----------------------------------------------------------------------------
 # 29a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_29_total <- make_long(Dat2, clin = "acs_globalscore", acc = "variation_ratio")
@@ -1535,7 +1535,7 @@ m_29_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 30. acs_globalscore x simple_magnitude_ratio
+# 4.4.30. acs_globalscore x simple_magnitude_ratio ----
 # -----------------------------------------------------------------------------
 # 30a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_30_total <- make_long(Dat2, clin = "acs_globalscore", acc = "simple_magnitude_ratio")
@@ -1564,7 +1564,7 @@ m_30_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 31. acs_globalscore x np_time
+# 4.4.31. acs_globalscore x np_time ----
 # -----------------------------------------------------------------------------
 # 31a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_31_total <- make_long(Dat2, clin = "acs_globalscore", acc = "np_time")
@@ -1593,7 +1593,7 @@ m_31_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 32. acs_globalscore x np_only_time
+# 4.4.32. acs_globalscore x np_only_time ----
 # -----------------------------------------------------------------------------
 # 32a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_32_total <- make_long(Dat2, clin = "acs_globalscore", acc = "np_only_time")
@@ -1622,7 +1622,7 @@ m_32_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 33. acs_globalscore x np_magnitude
+# 4.4.33. acs_globalscore x np_magnitude ----
 # -----------------------------------------------------------------------------
 # 33a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_33_total <- make_long(Dat2, clin = "acs_globalscore", acc = "np_magnitude")
@@ -1651,7 +1651,7 @@ m_33_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 34. acs_globalscore x np_magnitude_sd
+# 4.4.34. acs_globalscore x np_magnitude_sd ----
 # -----------------------------------------------------------------------------
 # 34a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_34_total <- make_long(Dat2, clin = "acs_globalscore", acc = "np_magnitude_sd")
@@ -1680,7 +1680,7 @@ m_34_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 35. acs_globalscore x PC1
+# 4.4.35. acs_globalscore x PC1 ----
 # -----------------------------------------------------------------------------
 # 35a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_35_total <- make_long(Dat2, clin = "acs_globalscore", acc = "PC1")
@@ -1709,7 +1709,7 @@ m_35_within <- lme(
 )
 
 # -----------------------------------------------------------------------------
-# 36. acs_globalscore x PC2
+# 4.4.36. acs_globalscore x PC2 ----
 # -----------------------------------------------------------------------------
 # 36a. TOTAL correlations: all dx groups, no dx in the fixed effects
 d_36_total <- make_long(Dat2, clin = "acs_globalscore", acc = "PC2")
@@ -1739,7 +1739,7 @@ m_36_within <- lme(
 
 
 # =============================================================================
-# Combine all models
+# 5.0. Combine all models ----
 # =============================================================================
 mv_models_total <- list(
   "promis_ul__use_ratio" = m_01_total,
@@ -1821,87 +1821,105 @@ mv_models_within <- list(
 
 mv_models <- list(total = mv_models_total, within = mv_models_within)
 
-# -----------------------------------------------------------------------------
-# Pull out the quantities of interest from each model into one data frame
-# Random-effect order in every model:
-#   1 = int_clin, 2 = int_acc, 3 = slope_clin, 4 = slope_acc
-# -----------------------------------------------------------------------------
-extract_mv <- function(m, get_ci = TRUE) {
-  V   <- matrix(getVarCov(m), 4, 4)
-  dimnames(V) <- list(c("int_clin", "int_acc", "slope_clin", "slope_acc"),
-                      c("int_clin", "int_acc", "slope_clin", "slope_acc"))
-  R   <- cov2cor(V)
-  out <- data.frame(
-    r_int_int      = R["int_clin",   "int_acc"],    # clinical int  <-> accel int
-    r_slope_slope  = R["slope_clin", "slope_acc"],  # clinical slope <-> accel slope
-    r_intC_slopeA  = R["int_clin",   "slope_acc"],  # clinical int  <-> accel slope
-    r_slopeC_intA  = R["slope_clin", "int_acc"],    # clinical slope <-> accel int
-    r_intC_slopeC  = R["int_clin",   "slope_clin"], # within clinical
-    r_intA_slopeA  = R["int_acc",    "slope_acc"],  # within accel
-    r_resid        = unname(coef(m$modelStruct$corStruct, unconstrained = FALSE)[1]),
-    sd_int_clin    = sqrt(V["int_clin",   "int_clin"]),
-    sd_int_acc     = sqrt(V["int_acc",    "int_acc"]),
-    sd_slope_clin  = sqrt(V["slope_clin", "slope_clin"]),
-    sd_slope_acc   = sqrt(V["slope_acc",  "slope_acc"]),
-    logLik         = as.numeric(logLik(m)),
-    AIC            = AIC(m),
-    BIC            = BIC(m),
-    n_obs          = nobs(m),
-    n_participants = unname(m$dims$ngrps[1])
-  )
-  
-  # Wald-type 95% CIs for the cross-outcome random-effect correlations.
-  # intervals() can fail when the approximate Hessian is not positive definite
-  # (often a sign that a variance component is near zero); NAs are returned then.
-  if (get_ci) {
-    re_nm <- colnames(getVarCov(m))
-    pick <- function(ci, i, j) {
-      nm <- c(paste0("cor(", re_nm[i], ",", re_nm[j], ")"),
-              paste0("cor(", re_nm[j], ",", re_nm[i], ")"))
-      row <- intersect(nm, rownames(ci))
-      if (length(row) == 0) return(c(NA_real_, NA_real_))
-      unlist(ci[row[1], c("lower", "upper")])
-    }
-    ci <- tryCatch(intervals(m, which = "var-cov")$reStruct[[1]], error = function(e) NULL)
-    if (is.null(ci)) {
-      out[c("r_int_int_lo", "r_int_int_hi", "r_slope_slope_lo", "r_slope_slope_hi")] <- NA_real_
-    } else {
-      out[c("r_int_int_lo",     "r_int_int_hi")]     <- pick(ci, 1, 2)
-      out[c("r_slope_slope_lo", "r_slope_slope_hi")] <- pick(ci, 3, 4)
-    }
-  }
-  out
-}
-
-mv_results <- do.call(rbind, lapply(names(mv_models), function(type) {
-  do.call(rbind, lapply(names(mv_models[[type]]), function(nm) {
-    parts <- strsplit(nm, "__")[[1]]
-    cbind(type = type, clinical = parts[1], accel = parts[2],
-          extract_mv(mv_models[[type]][[nm]]))
-  }))
-}))
-rownames(mv_results) <- NULL
-
-# Quick looks
-mv_results[, c("type", "clinical", "accel", "r_int_int", "r_slope_slope",
-               "r_int_int_lo", "r_int_int_hi", "r_slope_slope_lo", "r_slope_slope_hi")]
-
-# 4 x 9 grids of the two headline correlations, total vs. within
-xtabs(r_int_int     ~ clinical + accel, data = subset(mv_results, type == "total"))
-xtabs(r_int_int     ~ clinical + accel, data = subset(mv_results, type == "within"))
-xtabs(r_slope_slope ~ clinical + accel, data = subset(mv_results, type == "total"))
-xtabs(r_slope_slope ~ clinical + accel, data = subset(mv_results, type == "within"))
-
-# Side-by-side total vs. within for each pair
-mv_wide <- reshape(
-  mv_results[, c("type", "clinical", "accel", "r_int_int", "r_slope_slope")],
-  idvar = c("clinical", "accel"), timevar = "type", direction = "wide"
-)
-mv_wide
-
 # Full output for any single model, e.g.
 # summary(mv_models$total[["promis_ul__use_ratio"]])
 # VarCorr(mv_models$within[["promis_ul__use_ratio"]])
 
-# saveRDS(mv_models,  "mv_models.rds")
+saveRDS(mv_models,  "mv_models.rds")
 # write.csv(mv_results, "mv_results.csv", row.names = FALSE)
+
+
+
+
+
+
+
+# -----------------------------------------------------------------------------
+# 6.0. Subject-Level Bootstrapping for 95% CIs ----
+# -----------------------------------------------------------------------------
+library(future.apply)
+
+# Use all but one core. Use plan(sequential) for no parallelism.
+plan(multisession, workers = max(1, parallelly::availableCores() - 1))
+
+
+boot_mv <- function(m, B = 1000, strata = "dx") {
+  d <- getData(m)                                   # the data the model was fit to
+  d$participant_id <- as.character(d$participant_id)
+  
+  # Embed the control list in the call itself, so worker sessions do not need
+  # to find an object called `ctrl`
+  m$call$control <- eval(m$call$control)
+  
+  rows_by_id <- split(seq_len(nrow(d)), d$participant_id)
+  id_strata  <- unique(d[, c("participant_id", strata)])
+  ids_by_str <- split(id_strata$participant_id, id_strata[[strata]], drop = TRUE)
+  
+  one_rep <- function(b) {
+    samp <- unlist(lapply(ids_by_str, function(x) x[sample.int(length(x), length(x), replace = TRUE)]),
+                   use.names = FALSE)
+    rows <- rows_by_id[samp]
+    d_b  <- d[unlist(rows, use.names = FALSE), ]
+    d_b$participant_id <- factor(rep(seq_along(samp), lengths(rows)))  # new IDs
+    fit <- tryCatch(update(m, data = d_b), error = function(e) NULL)
+    if (is.null(fit)) return(rep(NA_real_, 6))
+    R <- cov2cor(matrix(getVarCov(fit), 4, 4))  # order: int_C, int_A, slope_C, slope_A
+    c(r_int_int     = R[1, 2], r_slope_slope = R[3, 4],
+      r_intC_slopeA = R[1, 4], r_slopeC_intA = R[3, 2],
+      r_intC_slopeC = R[1, 3], r_intA_slopeA = R[2, 4])
+  }
+  
+  draws <- future_lapply(seq_len(B), one_rep,
+                         future.seed = TRUE, future.packages = "nlme")
+  out <- do.call(rbind, draws)
+  colnames(out) <- c("r_int_int", "r_slope_slope", "r_intC_slopeA",
+                     "r_slopeC_intA", "r_intC_slopeC", "r_intA_slopeA")
+  out
+}
+
+# -----------------------------------------------------------------------------
+# Summarise draws: percentile 95% CI, bootstrap SE, number of successful refits
+# -----------------------------------------------------------------------------
+summarise_boot <- function(draws) {
+  ok <- complete.cases(draws)
+  res <- lapply(colnames(draws), function(v) {
+    x <- draws[ok, v]
+    setNames(c(quantile(x, c(.025, .975), names = FALSE), sd(x)),
+             paste0(v, c("_boot_lo", "_boot_hi", "_boot_se")))
+  })
+  data.frame(as.list(unlist(res)), n_boot_ok = sum(ok))
+}
+
+# -----------------------------------------------------------------------------
+# Run for every model
+# B = 1000 is a sensible final number. Try B = 50 first to check timing:
+# runtime is roughly B x (seconds per fit) x 72 / number of workers.
+# -----------------------------------------------------------------------------
+B_boot <- 1000
+
+boot_draws <- lapply(mv_models, function(model_list) {
+  lapply(model_list, boot_mv, B = B_boot)
+})
+saveRDS(boot_draws, "mv_boot_draws.rds")   # keep the raw draws
+
+boot_results <- do.call(rbind, lapply(names(boot_draws), function(type) {
+  do.call(rbind, lapply(names(boot_draws[[type]]), function(nm) {
+    parts <- strsplit(nm, "__")[[1]]
+    cbind(type = type, clinical = parts[1], accel = parts[2],
+          summarise_boot(boot_draws[[type]][[nm]]))
+  }))
+}))
+
+# Attach to the point estimates from the main script
+mv_results_boot <- merge(mv_results, boot_results,
+                         by = c("type", "clinical", "accel"), sort = FALSE)
+
+mv_results_boot[, c("type", "clinical", "accel",
+                    "r_int_int",     "r_int_int_boot_lo",     "r_int_int_boot_hi",
+                    "r_slope_slope", "r_slope_slope_boot_lo", "r_slope_slope_boot_hi",
+                    "n_boot_ok")]
+
+plan(sequential)  # close the worker sessions
+
+# write.csv(mv_results_boot, "mv_results_boot.csv", row.names = FALSE)
+
