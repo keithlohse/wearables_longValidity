@@ -1,6 +1,6 @@
 # Title: Longitudinal Data Analysis for Lang R37
 # Author: Keith Lohse, PhD PStat
-# Date: 2026-09-16
+# Date: 2026-12-07
 
 # ---- Overview ----
 # This script is based on the original LongitudinalAnalysesExploration_202509
@@ -27,7 +27,7 @@ library(tidyverse)
 setwd("C:/Users/kelop/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
 list.files()
 
-# load the 5th file from the Wearables Data Analysis pipeline
+# load the 5th file from the Wearables Data Analysis pipeline (i.e, "data_allCleanCombined_DATE.csv")
 # Read the CSV file into a data frame
 Dat1 <- read.csv("data_allCleanCombined_2026-07-10.csv", stringsAsFactors = FALSE)
 
@@ -592,1293 +592,1316 @@ for (dv in dv_list) {
 # Part 4: MIXED MODELS & EFFECT EXTRACTION ----
 # ==============================================================================
 
-################################################################################
-# Note that the current code assumes that controls are the reference group and 
-# the categorical dx factor is treatment coded.
-# IF YOU CHANGE THE CODING OR THE REFERENCE GROUP, YOU WILL GET THE WRONG 
-# SLOPES AND INTERCEPTS OUT THE BACK END.
-# KRL 2026-08-16: I want to work on more flexible code that is agnostic
-# to a particular coding scheme. 
+# =============================================================================
+# Bivariate (multivariate) longitudinal mixed-effects models
+# 4 clinical outcomes x 9 accelerometry outcomes = 36 models
+#
+# Each model jointly fits ONE clinical and ONE accelerometry outcome, stacked
+# in long format (one row per participant x timepoint x outcome).
+# Every clinical x accel pair is fit TWICE:
+#
+#   m_XX_total  : ALL dx groups (Controls included as an anchor), NO dx in the
+#                 fixed effects. Random effects carry each person's full position
+#                 on the impairment spectrum -> TOTAL (between + within group)
+#                 correlations. Note these depend on the dx mix of the sample.
+#
+#   m_XX_within : Controls EXCLUDED, separate intercept + slope for every
+#                 outcome x dx cell in the fixed effects -> POOLED WITHIN-GROUP
+#                 correlations (deviations from one's own dx trajectory;
+#                 assumes the same random-effect correlations in every dx group).
+#
+# Common structure:
+#   Random:   (int_clin, int_acc, slope_clin, slope_acc) | participant_id
+#             with a 4 x 4 unstructured covariance matrix
+#   Residual: separate residual SD per outcome (varIdent), plus a residual
+#             correlation between the two outcomes measured at the same visit
+#             (corSymm within participant_id/redcap_event_name)
+#
+# The cross-outcome correlations among random intercepts and slopes take the
+# place of our previous two-stage "correlate the BLUPs" approach, and they are 
+# estimated with uncertainty, not shrunken toward zero the way BLUP correlations 
+# were.
+# =============================================================================
 
+library(nlme)
 
-# Set contrasts globally to treatment and polynomial
-options(contrasts = c(unordered = "contr.treatment", ordered = "contr.poly"))
-
-all_intercepts <- data.frame()
-all_slopes     <- data.frame()
-ranef_only     <- data.frame() # Holds the pure within-group deviations
-
-# Master participant-to-dx mapping
-dx_info <- Dat2 %>% 
-  select(participant_id, dx) %>% 
-  distinct()
-
-cat("Fitting models and extracting metrics...\n")
-
-for (dv in dv_list) {
-  
-  formula <- as.formula(paste0(dv, " ~ time_numeric * dx + (1 + time_numeric | participant_id)"))
-  model   <- lmer(formula, data = Dat2, REML = FALSE)
-  
-  # Extract fixed effects vector
-  fixef_vals <- fixef(model)
-  
-  # Extract random effects and map participant IDs
-  ranef_vals <- ranef(model)$participant_id # extract random intercepts and slopes
-  ranef_df   <- as.data.frame(ranef_vals)
-  ranef_df$participant_id <- rownames(ranef_vals) # convert rownames to variable
-  ranef_df   <- left_join(ranef_df, dx_info, by = "participant_id") # join slopes intercepts with IDs/DX categories
-  
-  # --- TRACK 1: TRACKING ABSOLUTE PERFORMANCE (MAIN ANALYSIS) ---
-  # Compute full personalized intercepts (combining ranef and fixef by group)
-  intercept_df <- ranef_df %>% # take our random effects data frame from above
-    mutate(
-      dx_fixed_effect = fixef_vals[paste0("dx", dx)], 
-      dx_fixed_effect = ifelse(is.na(dx_fixed_effect), 0, dx_fixed_effect), # controls are the reference group
-      # below: add a subjects random effect to the intercpt (control mean) plus a group deviate for dx category;
-      # i.e, for controls dx_fixed_effect is 0, for everyone else it is a group specific +/- value.
-      intercept       = `(Intercept)` + fixef_vals["(Intercept)"] + dx_fixed_effect,  
-      dv              = dv
-    ) %>%
-    select(participant_id, dx, dv, intercept)
-  
-  # Compute full personalized slopes
-  slope_df <- ranef_df %>%
-    mutate(
-      int_fixed_effect = fixef_vals[paste0("time_numeric:dx", dx)], # pull out fixed effects for dx interactions with time
-      int_fixed_effect = ifelse(is.na(int_fixed_effect), 0, int_fixed_effect),
-      # below: same logic as with the intercepts, we will take each persons random slope
-      # (time numeric), add the fixed reference slope (time_numeric main effect)
-      # and then a group specific deviate for the Time x Dx interaction (int_fixed_effect)
-      slope            = time_numeric + fixef_vals["time_numeric"] + int_fixed_effect,
-      dv               = dv
-    ) %>%
-    select(participant_id, dx, dv, slope)
-  
-  # --- TRACK 2: TRACKING INDIVIDUAL DEVIATIONS (SECONDARY ANALYSIS) ---
-  # By keeping only random effects, all data for this secondary analysis are
-  # implicitly centered on their DX specific means. We can use these values to 
-  # look at correlations within a group. 
-  ranef_extracted <- ranef_df %>%
-    rename(ranef_int = `(Intercept)`, ranef_slope = time_numeric) %>%
-    mutate(dv = dv) %>%
-    select(participant_id, dx, dv, ranef_int, ranef_slope)
-  
-  # Append results
-  all_intercepts <- bind_rows(all_intercepts, intercept_df)
-  all_slopes     <- bind_rows(all_slopes, slope_df)
-  ranef_only     <- bind_rows(ranef_only, ranef_extracted)
-}
-
-
-# ==============================================================================
-# Part 5: DATA RESHAPING (Wide Formats for Pairwise Testing) ----
-# ==============================================================================
-
-head(all_intercepts)
-head(all_slopes)
-head(ranef_only)
-
-# 1. Main Analysis Dataframe (Absolute Trajectories)
-main_analysis_data <- left_join(
-  all_intercepts %>% pivot_wider(names_from = dv, values_from = intercept, names_prefix = "abs_int_"),
-  all_slopes     %>% pivot_wider(names_from = dv, values_from = slope,     names_prefix = "abs_slope_"),
-  by = c("participant_id", "dx")
-)
-
-# 2. Secondary Analysis Dataframe (Pure Within-Group Deviations)
-secondary_analysis_data <- left_join(
-  ranef_only %>% select(-ranef_slope) %>% pivot_wider(names_from = dv, values_from = ranef_int,   names_prefix = "ran_int_"),
-  ranef_only %>% select(-ranef_int)   %>% pivot_wider(names_from = dv, values_from = ranef_slope, names_prefix = "ran_slope_"),
-  by = c("participant_id", "dx")
-)
-
-
-
-
-
-
-# --- SETUP FOLDERS ---
-base_dirs <- c("./Output/association_plots_main/", "./Output/association_plots_secondary/")
-metrics   <- c("int", "slope")
-
-for (b in base_dirs) {
-  for (m in metrics) {
-    dir.create(paste0(b, m), recursive = TRUE, showWarnings = FALSE)
+# -----------------------------------------------------------------------------
+# Helper: stack one clinical + one accel variable into long format
+# -----------------------------------------------------------------------------
+# Both variables are z-scored (pooled over all visits) before stacking.
+# Correlations are unaffected; it just puts the two outcomes on similar scales,
+# which makes the optimizer much happier. Set scale_vars = FALSE for raw units.
+make_long <- function(data, clin, acc, scale_vars = TRUE) {
+  id_vars <- c("participant_id", "redcap_event_name", "time_numeric", "dx")
+  d <- data[, c(id_vars, clin, acc)]
+  if (scale_vars) {
+    d[[clin]] <- as.numeric(scale(d[[clin]]))
+    d[[acc]]  <- as.numeric(scale(d[[acc]]))
   }
+  long <- rbind(
+    data.frame(d[id_vars], outcome = clin, value = d[[clin]]),
+    data.frame(d[id_vars], outcome = acc,  value = d[[acc]])
+  )
+  long <- long[!is.na(long$value) & !is.na(long$dx) & !is.na(long$time_numeric), ]
+  long$outcome        <- factor(long$outcome, levels = c(clin, acc))
+  long$out_num        <- as.integer(long$outcome)   # position index for corSymm
+  long$dx             <- droplevels(factor(long$dx))
+  long$odx            <- interaction(long$outcome, long$dx, drop = TRUE)  # outcome x dx cells
+  long$participant_id <- factor(long$participant_id)
+  long <- long[order(long$participant_id, long$time_numeric, long$out_num), ]
+  # corSymm needs each outcome at most once per participant x visit
+  dup <- duplicated(long[, c("participant_id", "redcap_event_name", "outcome")])
+  if (any(dup)) stop("Duplicate participant x visit x outcome rows for ", clin, " / ", acc)
+  long
 }
 
+# Optimizer settings shared by all models. optim (BFGS) proved more reliable
+# than the default nlminb for these 4 x 4 random-effect structures; if a model
+# still fails, try opt = "nlminb" with msMaxIter = 500, msMaxEval = 5000.
+ctrl <- lmeControl(opt = "optim", maxIter = 200, msMaxIter = 200, niterEM = 50)
 
-# ==============================================================================
-# Part 6: AUTOMATED CROSS-ASSOCIATIONS & VISUALIZATIONS ----
-# ==============================================================================
-cat("Running cross-association mappings...\n")
 
-results <- list(main_int = list(), main_slope = list(), 
-                sec_int = list(), sec_slope = list())
+# #############################################################################
+# 4.1 CLINICAL OUTCOME: promis_ul ----
+# #############################################################################
 
-for (clin in clinical_vars) {
-  for (acc in accel_vars) {
-    pair_name <- paste0(clin, "_vs_", acc)
-    
-    # m is literally "int" or "slope" now
-    for (m in c("int", "slope")) {
-      
-      # --------------------------------------------------------------------------
-      # 6A. MAIN ANALYSIS: Absolute Metrics (Across Groups)
-      # --------------------------------------------------------------------------
-      col_clin_main <- paste0("abs_", m, "_", clin)
-      col_acc_main  <- paste0("abs_", m, "_", acc)
-      
-      # old approach using cor... switched to cor.test to get CIs
-      # r_main <- cor(main_analysis_data[[col_clin_main]], main_analysis_data[[col_acc_main]], use = "complete.obs")
-      # results[[paste0("main_", m)]][[pair_name]] <- data.frame(Clinical = clin, Accel = acc, R_Value = r_main)
-      
-      # Run cor.test with a tryCatch safeguard for missing data/errors
-      test_main <- tryCatch({
-        cor.test(main_analysis_data[[col_clin_main]], main_analysis_data[[col_acc_main]], 
-                 use = "complete.obs", conf.level = 0.95)
-      }, error = function(e) NULL)
-      
-      # Extract values safely
-      r_main  <- if(!is.null(test_main)) test_main$estimate else NA
-      ci_low_main <- if(!is.null(test_main)) test_main$conf.int[1] else NA
-      ci_upp_main <- if(!is.null(test_main)) test_main$conf.int[2] else NA
-      p_val_main  <- if(!is.null(test_main)) test_main$p.value else NA
-      
-      # Store expanded metrics in your results list
-      results[[paste0("main_", m)]][[pair_name]] <- data.frame(
-        Clinical = clin, 
-        Accel = acc, 
-        R_Value = r_main,
-        CI_Lower = ci_low_main,
-        CI_Upper = ci_upp_main,
-        P_Value = p_val_main
-      )
-      
-      p_main <- ggplot(main_analysis_data, aes(x = .data[[col_acc_main]], y = .data[[col_clin_main]])) +
-        geom_point(aes(color = dx), alpha = 0.7) +
-        geom_smooth(method = "lm", color = "black", linetype = "dashed", se = TRUE) +
-        labs(
-          title = paste("Main Analysis (Absolute", m, "):", clin, "vs", acc),
-          subtitle = paste("Global r =", round(r_main, 2)),
-          x = paste("Absolute", m, ":", acc), y = paste("Absolute", m, ":", clin)
-        ) +
-        scale_fill_manual(values=cbPalette)+
-        scale_color_manual(values=cbPalette)+
-        theme_minimal()
-      
-      # Saves directly into the /int/ or /slope/ folder
-      ggsave(filename = paste0("./Output/association_plots_main/", m, "/", pair_name, "_main.jpg"), 
-             plot = p_main, width = 8.5, height = 5.5, dpi = 150)
-      
-      # --------------------------------------------------------------------------
-      # 6B. SECONDARY ANALYSIS: Random Deviations (Within Groups)
-      # --------------------------------------------------------------------------
-      col_clin_sec <- paste0("ran_", m, "_", clin)
-      col_acc_sec  <- paste0("ran_", m, "_", acc)
-      
-      # r_sec <- cor(secondary_analysis_data[[col_clin_sec]], secondary_analysis_data[[col_acc_sec]], use = "complete.obs")
-      # results[[paste0("sec_", m)]][[pair_name]] <- data.frame(Clinical = clin, Accel = acc, R_Value = r_sec)
-      
-      # Run cor.test for secondary analysis
-      test_sec <- tryCatch({
-        cor.test(secondary_analysis_data[[col_clin_sec]], secondary_analysis_data[[col_acc_sec]], 
-                 use = "complete.obs", conf.level = 0.95)
-      }, error = function(e) NULL)
-      
-      r_sec  <- if(!is.null(test_sec)) test_sec$estimate else NA
-      ci_low_sec <- if(!is.null(test_sec)) test_sec$conf.int[1] else NA
-      ci_upp_sec <- if(!is.null(test_sec)) test_sec$conf.int[2] else NA
-      p_val_sec  <- if(!is.null(test_sec)) test_sec$p.value else NA
-      
-      results[[paste0("sec_", m)]][[pair_name]] <- data.frame(
-        Clinical = clin, 
-        Accel = acc, 
-        R_Value = r_sec,
-        CI_Lower = ci_low_sec,
-        CI_Upper = ci_upp_sec,
-        P_Value = p_val_sec
-      )
-      
-      p_sec <- ggplot(secondary_analysis_data, aes(x = .data[[col_acc_sec]], y = .data[[col_clin_sec]])) +
-        geom_point(aes(color = dx), alpha = 0.6) +
-        geom_smooth(method = "lm", color = "darkred", se = TRUE) +
-        geom_vline(xintercept = 0, linetype = "dotted", alpha = 0.5) +
-        geom_hline(yintercept = 0, linetype = "dotted", alpha = 0.5) +
-        labs(
-          title = paste("Secondary Analysis (Group Deviations for", m, "):", clin, "vs", acc),
-          subtitle = paste("Pooled Within-Group r =", round(r_sec, 2)),
-          x = paste("Deviation from Group", m, ":", acc), y = paste("Deviation from Group", m, ":", clin)
-        ) +
-        scale_fill_manual(values=cbPalette)+
-        scale_color_manual(values=cbPalette)+
-        theme_minimal()
-      
-      # Saves directly into the /int/ or /slope/ folder
-      ggsave(filename = paste0("./Output/association_plots_secondary/", m, "/", pair_name, "_secondary.jpg"), 
-             plot = p_sec, width = 8.5, height = 5.5, dpi = 150)
+# -----------------------------------------------------------------------------
+# 4.1.1. promis_ul x use_ratio ----
+# -----------------------------------------------------------------------------
+# 01a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_01_total <- make_long(Dat2, clin = "promis_ul", acc = "use_ratio")
+
+m_01_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_01_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+VarCorr(m_01_total)
+
+# 01b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_01_within <- make_long(subset(Dat2, dx != "Control"), clin = "promis_ul", acc = "use_ratio")
+
+m_01_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_01_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+VarCorr(m_01_within)
+
+
+# -----------------------------------------------------------------------------
+# 4.1.2. promis_ul x variation_ratio ----
+# -----------------------------------------------------------------------------
+# 02a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_02_total <- make_long(Dat2, clin = "promis_ul", acc = "variation_ratio")
+
+m_02_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_02_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 02b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_02_within <- make_long(subset(Dat2, dx != "Control"), clin = "promis_ul", acc = "variation_ratio")
+
+m_02_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_02_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 4.1.3. promis_ul x simple_magnitude_ratio ----
+# -----------------------------------------------------------------------------
+# 03a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_03_total <- make_long(Dat2, clin = "promis_ul", acc = "simple_magnitude_ratio")
+
+m_03_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_03_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 03b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_03_within <- make_long(subset(Dat2, dx != "Control"), clin = "promis_ul", acc = "simple_magnitude_ratio")
+
+m_03_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_03_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 4.1.4. promis_ul x np_time ----
+# -----------------------------------------------------------------------------
+# 04a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_04_total <- make_long(Dat2, clin = "promis_ul", acc = "np_time")
+
+m_04_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_04_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 04b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_04_within <- make_long(subset(Dat2, dx != "Control"), clin = "promis_ul", acc = "np_time")
+
+m_04_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_04_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 4.1.5. promis_ul x np_only_time ----
+# -----------------------------------------------------------------------------
+# 05a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_05_total <- make_long(Dat2, clin = "promis_ul", acc = "np_only_time")
+
+m_05_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_05_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 05b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_05_within <- make_long(subset(Dat2, dx != "Control"), clin = "promis_ul", acc = "np_only_time")
+
+m_05_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_05_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 4.1.6. promis_ul x np_magnitude ----
+# -----------------------------------------------------------------------------
+# 06a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_06_total <- make_long(Dat2, clin = "promis_ul", acc = "np_magnitude")
+
+m_06_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_06_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+VarCorr(m_06_total)
+
+
+# 06b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_06_within <- make_long(subset(Dat2, dx != "Control"), clin = "promis_ul", acc = "np_magnitude")
+
+m_06_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_06_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+
+VarCorr(m_06_within)
+
+
+
+# -----------------------------------------------------------------------------
+# 4.1.7. promis_ul x np_magnitude_sd ----
+# -----------------------------------------------------------------------------
+# 07a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_07_total <- make_long(Dat2, clin = "promis_ul", acc = "np_magnitude_sd")
+
+m_07_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_07_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 07b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_07_within <- make_long(subset(Dat2, dx != "Control"), clin = "promis_ul", acc = "np_magnitude_sd")
+
+m_07_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_07_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 08. promis_ul x PC1
+# -----------------------------------------------------------------------------
+# 08a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_08_total <- make_long(Dat2, clin = "promis_ul", acc = "PC1")
+
+m_08_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_08_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 08b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_08_within <- make_long(subset(Dat2, dx != "Control"), clin = "promis_ul", acc = "PC1")
+
+m_08_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_08_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 09. promis_ul x PC2
+# -----------------------------------------------------------------------------
+# 09a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_09_total <- make_long(Dat2, clin = "promis_ul", acc = "PC2")
+
+m_09_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_09_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 09b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_09_within <- make_long(subset(Dat2, dx != "Control"), clin = "promis_ul", acc = "PC2")
+
+m_09_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_09_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+
+# #############################################################################
+# CLINICAL OUTCOME: mal_aou
+# #############################################################################
+
+# -----------------------------------------------------------------------------
+# 10. mal_aou x use_ratio
+# -----------------------------------------------------------------------------
+# 10a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_10_total <- make_long(Dat2, clin = "mal_aou", acc = "use_ratio")
+
+m_10_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_10_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 10b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_10_within <- make_long(subset(Dat2, dx != "Control"), clin = "mal_aou", acc = "use_ratio")
+
+m_10_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_10_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 11. mal_aou x variation_ratio
+# -----------------------------------------------------------------------------
+# 11a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_11_total <- make_long(Dat2, clin = "mal_aou", acc = "variation_ratio")
+
+m_11_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_11_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 11b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_11_within <- make_long(subset(Dat2, dx != "Control"), clin = "mal_aou", acc = "variation_ratio")
+
+m_11_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_11_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 12. mal_aou x simple_magnitude_ratio
+# -----------------------------------------------------------------------------
+# 12a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_12_total <- make_long(Dat2, clin = "mal_aou", acc = "simple_magnitude_ratio")
+
+m_12_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_12_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 12b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_12_within <- make_long(subset(Dat2, dx != "Control"), clin = "mal_aou", acc = "simple_magnitude_ratio")
+
+m_12_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_12_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 13. mal_aou x np_time
+# -----------------------------------------------------------------------------
+# 13a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_13_total <- make_long(Dat2, clin = "mal_aou", acc = "np_time")
+
+m_13_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_13_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 13b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_13_within <- make_long(subset(Dat2, dx != "Control"), clin = "mal_aou", acc = "np_time")
+
+m_13_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_13_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 14. mal_aou x np_only_time
+# -----------------------------------------------------------------------------
+# 14a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_14_total <- make_long(Dat2, clin = "mal_aou", acc = "np_only_time")
+
+m_14_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_14_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 14b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_14_within <- make_long(subset(Dat2, dx != "Control"), clin = "mal_aou", acc = "np_only_time")
+
+m_14_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_14_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 15. mal_aou x np_magnitude
+# -----------------------------------------------------------------------------
+# 15a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_15_total <- make_long(Dat2, clin = "mal_aou", acc = "np_magnitude")
+
+m_15_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_15_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 15b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_15_within <- make_long(subset(Dat2, dx != "Control"), clin = "mal_aou", acc = "np_magnitude")
+
+m_15_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_15_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 16. mal_aou x np_magnitude_sd
+# -----------------------------------------------------------------------------
+# 16a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_16_total <- make_long(Dat2, clin = "mal_aou", acc = "np_magnitude_sd")
+
+m_16_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_16_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 16b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_16_within <- make_long(subset(Dat2, dx != "Control"), clin = "mal_aou", acc = "np_magnitude_sd")
+
+m_16_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_16_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 17. mal_aou x PC1
+# -----------------------------------------------------------------------------
+# 17a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_17_total <- make_long(Dat2, clin = "mal_aou", acc = "PC1")
+
+m_17_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_17_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 17b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_17_within <- make_long(subset(Dat2, dx != "Control"), clin = "mal_aou", acc = "PC1")
+
+m_17_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_17_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 18. mal_aou x PC2
+# -----------------------------------------------------------------------------
+# 18a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_18_total <- make_long(Dat2, clin = "mal_aou", acc = "PC2")
+
+m_18_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_18_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 18b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_18_within <- make_long(subset(Dat2, dx != "Control"), clin = "mal_aou", acc = "PC2")
+
+m_18_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_18_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+
+# #############################################################################
+# CLINICAL OUTCOME: dash_dissym
+# #############################################################################
+
+# -----------------------------------------------------------------------------
+# 19. dash_dissym x use_ratio
+# -----------------------------------------------------------------------------
+# 19a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_19_total <- make_long(Dat2, clin = "dash_dissym", acc = "use_ratio")
+
+m_19_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_19_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 19b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_19_within <- make_long(subset(Dat2, dx != "Control"), clin = "dash_dissym", acc = "use_ratio")
+
+m_19_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_19_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 20. dash_dissym x variation_ratio
+# -----------------------------------------------------------------------------
+# 20a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_20_total <- make_long(Dat2, clin = "dash_dissym", acc = "variation_ratio")
+
+m_20_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_20_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 20b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_20_within <- make_long(subset(Dat2, dx != "Control"), clin = "dash_dissym", acc = "variation_ratio")
+
+m_20_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_20_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 21. dash_dissym x simple_magnitude_ratio
+# -----------------------------------------------------------------------------
+# 21a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_21_total <- make_long(Dat2, clin = "dash_dissym", acc = "simple_magnitude_ratio")
+
+m_21_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_21_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 21b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_21_within <- make_long(subset(Dat2, dx != "Control"), clin = "dash_dissym", acc = "simple_magnitude_ratio")
+
+m_21_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_21_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 22. dash_dissym x np_time
+# -----------------------------------------------------------------------------
+# 22a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_22_total <- make_long(Dat2, clin = "dash_dissym", acc = "np_time")
+
+m_22_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_22_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 22b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_22_within <- make_long(subset(Dat2, dx != "Control"), clin = "dash_dissym", acc = "np_time")
+
+m_22_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_22_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 23. dash_dissym x np_only_time
+# -----------------------------------------------------------------------------
+# 23a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_23_total <- make_long(Dat2, clin = "dash_dissym", acc = "np_only_time")
+
+m_23_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_23_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 23b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_23_within <- make_long(subset(Dat2, dx != "Control"), clin = "dash_dissym", acc = "np_only_time")
+
+m_23_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_23_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 24. dash_dissym x np_magnitude
+# -----------------------------------------------------------------------------
+# 24a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_24_total <- make_long(Dat2, clin = "dash_dissym", acc = "np_magnitude")
+
+m_24_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_24_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 24b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_24_within <- make_long(subset(Dat2, dx != "Control"), clin = "dash_dissym", acc = "np_magnitude")
+
+m_24_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_24_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 25. dash_dissym x np_magnitude_sd
+# -----------------------------------------------------------------------------
+# 25a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_25_total <- make_long(Dat2, clin = "dash_dissym", acc = "np_magnitude_sd")
+
+m_25_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_25_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 25b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_25_within <- make_long(subset(Dat2, dx != "Control"), clin = "dash_dissym", acc = "np_magnitude_sd")
+
+m_25_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_25_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 26. dash_dissym x PC1
+# -----------------------------------------------------------------------------
+# 26a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_26_total <- make_long(Dat2, clin = "dash_dissym", acc = "PC1")
+
+m_26_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_26_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 26b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_26_within <- make_long(subset(Dat2, dx != "Control"), clin = "dash_dissym", acc = "PC1")
+
+m_26_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_26_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 27. dash_dissym x PC2
+# -----------------------------------------------------------------------------
+# 27a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_27_total <- make_long(Dat2, clin = "dash_dissym", acc = "PC2")
+
+m_27_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_27_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 27b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_27_within <- make_long(subset(Dat2, dx != "Control"), clin = "dash_dissym", acc = "PC2")
+
+m_27_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_27_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+
+# #############################################################################
+# CLINICAL OUTCOME: acs_globalscore
+# #############################################################################
+
+# -----------------------------------------------------------------------------
+# 28. acs_globalscore x use_ratio
+# -----------------------------------------------------------------------------
+# 28a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_28_total <- make_long(Dat2, clin = "acs_globalscore", acc = "use_ratio")
+
+m_28_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_28_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 28b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_28_within <- make_long(subset(Dat2, dx != "Control"), clin = "acs_globalscore", acc = "use_ratio")
+
+m_28_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_28_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 29. acs_globalscore x variation_ratio
+# -----------------------------------------------------------------------------
+# 29a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_29_total <- make_long(Dat2, clin = "acs_globalscore", acc = "variation_ratio")
+
+m_29_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_29_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 29b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_29_within <- make_long(subset(Dat2, dx != "Control"), clin = "acs_globalscore", acc = "variation_ratio")
+
+m_29_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_29_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 30. acs_globalscore x simple_magnitude_ratio
+# -----------------------------------------------------------------------------
+# 30a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_30_total <- make_long(Dat2, clin = "acs_globalscore", acc = "simple_magnitude_ratio")
+
+m_30_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_30_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 30b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_30_within <- make_long(subset(Dat2, dx != "Control"), clin = "acs_globalscore", acc = "simple_magnitude_ratio")
+
+m_30_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_30_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 31. acs_globalscore x np_time
+# -----------------------------------------------------------------------------
+# 31a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_31_total <- make_long(Dat2, clin = "acs_globalscore", acc = "np_time")
+
+m_31_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_31_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 31b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_31_within <- make_long(subset(Dat2, dx != "Control"), clin = "acs_globalscore", acc = "np_time")
+
+m_31_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_31_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 32. acs_globalscore x np_only_time
+# -----------------------------------------------------------------------------
+# 32a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_32_total <- make_long(Dat2, clin = "acs_globalscore", acc = "np_only_time")
+
+m_32_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_32_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 32b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_32_within <- make_long(subset(Dat2, dx != "Control"), clin = "acs_globalscore", acc = "np_only_time")
+
+m_32_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_32_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 33. acs_globalscore x np_magnitude
+# -----------------------------------------------------------------------------
+# 33a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_33_total <- make_long(Dat2, clin = "acs_globalscore", acc = "np_magnitude")
+
+m_33_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_33_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 33b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_33_within <- make_long(subset(Dat2, dx != "Control"), clin = "acs_globalscore", acc = "np_magnitude")
+
+m_33_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_33_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 34. acs_globalscore x np_magnitude_sd
+# -----------------------------------------------------------------------------
+# 34a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_34_total <- make_long(Dat2, clin = "acs_globalscore", acc = "np_magnitude_sd")
+
+m_34_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_34_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 34b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_34_within <- make_long(subset(Dat2, dx != "Control"), clin = "acs_globalscore", acc = "np_magnitude_sd")
+
+m_34_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_34_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 35. acs_globalscore x PC1
+# -----------------------------------------------------------------------------
+# 35a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_35_total <- make_long(Dat2, clin = "acs_globalscore", acc = "PC1")
+
+m_35_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_35_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 35b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_35_within <- make_long(subset(Dat2, dx != "Control"), clin = "acs_globalscore", acc = "PC1")
+
+m_35_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_35_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+# -----------------------------------------------------------------------------
+# 36. acs_globalscore x PC2
+# -----------------------------------------------------------------------------
+# 36a. TOTAL correlations: all dx groups, no dx in the fixed effects
+d_36_total <- make_long(Dat2, clin = "acs_globalscore", acc = "PC2")
+
+m_36_total <- lme(
+  value ~ 0 + outcome + outcome:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_36_total,
+  method      = "ML",
+  control     = ctrl
+)
+
+# 36b. WITHIN-GROUP correlations: Controls excluded, outcome x dx fixed effects
+d_36_within <- make_long(subset(Dat2, dx != "Control"), clin = "acs_globalscore", acc = "PC2")
+
+m_36_within <- lme(
+  value ~ 0 + odx + odx:time_numeric,
+  random      = ~ 0 + outcome + outcome:time_numeric | participant_id,
+  weights     = varIdent(form = ~ 1 | outcome),
+  correlation = corSymm(form = ~ out_num | participant_id/redcap_event_name),
+  data        = d_36_within,
+  method      = "ML",
+  control     = ctrl
+)
+
+
+# =============================================================================
+# Combine all models
+# =============================================================================
+mv_models_total <- list(
+  "promis_ul__use_ratio" = m_01_total,
+  "promis_ul__variation_ratio" = m_02_total,
+  "promis_ul__simple_magnitude_ratio" = m_03_total,
+  "promis_ul__np_time" = m_04_total,
+  "promis_ul__np_only_time" = m_05_total,
+  "promis_ul__np_magnitude" = m_06_total,
+  "promis_ul__np_magnitude_sd" = m_07_total,
+  "promis_ul__PC1" = m_08_total,
+  "promis_ul__PC2" = m_09_total,
+  "mal_aou__use_ratio" = m_10_total,
+  "mal_aou__variation_ratio" = m_11_total,
+  "mal_aou__simple_magnitude_ratio" = m_12_total,
+  "mal_aou__np_time" = m_13_total,
+  "mal_aou__np_only_time" = m_14_total,
+  "mal_aou__np_magnitude" = m_15_total,
+  "mal_aou__np_magnitude_sd" = m_16_total,
+  "mal_aou__PC1" = m_17_total,
+  "mal_aou__PC2" = m_18_total,
+  "dash_dissym__use_ratio" = m_19_total,
+  "dash_dissym__variation_ratio" = m_20_total,
+  "dash_dissym__simple_magnitude_ratio" = m_21_total,
+  "dash_dissym__np_time" = m_22_total,
+  "dash_dissym__np_only_time" = m_23_total,
+  "dash_dissym__np_magnitude" = m_24_total,
+  "dash_dissym__np_magnitude_sd" = m_25_total,
+  "dash_dissym__PC1" = m_26_total,
+  "dash_dissym__PC2" = m_27_total,
+  "acs_globalscore__use_ratio" = m_28_total,
+  "acs_globalscore__variation_ratio" = m_29_total,
+  "acs_globalscore__simple_magnitude_ratio" = m_30_total,
+  "acs_globalscore__np_time" = m_31_total,
+  "acs_globalscore__np_only_time" = m_32_total,
+  "acs_globalscore__np_magnitude" = m_33_total,
+  "acs_globalscore__np_magnitude_sd" = m_34_total,
+  "acs_globalscore__PC1" = m_35_total,
+  "acs_globalscore__PC2" = m_36_total
+)
+
+mv_models_within <- list(
+  "promis_ul__use_ratio" = m_01_within,
+  "promis_ul__variation_ratio" = m_02_within,
+  "promis_ul__simple_magnitude_ratio" = m_03_within,
+  "promis_ul__np_time" = m_04_within,
+  "promis_ul__np_only_time" = m_05_within,
+  "promis_ul__np_magnitude" = m_06_within,
+  "promis_ul__np_magnitude_sd" = m_07_within,
+  "promis_ul__PC1" = m_08_within,
+  "promis_ul__PC2" = m_09_within,
+  "mal_aou__use_ratio" = m_10_within,
+  "mal_aou__variation_ratio" = m_11_within,
+  "mal_aou__simple_magnitude_ratio" = m_12_within,
+  "mal_aou__np_time" = m_13_within,
+  "mal_aou__np_only_time" = m_14_within,
+  "mal_aou__np_magnitude" = m_15_within,
+  "mal_aou__np_magnitude_sd" = m_16_within,
+  "mal_aou__PC1" = m_17_within,
+  "mal_aou__PC2" = m_18_within,
+  "dash_dissym__use_ratio" = m_19_within,
+  "dash_dissym__variation_ratio" = m_20_within,
+  "dash_dissym__simple_magnitude_ratio" = m_21_within,
+  "dash_dissym__np_time" = m_22_within,
+  "dash_dissym__np_only_time" = m_23_within,
+  "dash_dissym__np_magnitude" = m_24_within,
+  "dash_dissym__np_magnitude_sd" = m_25_within,
+  "dash_dissym__PC1" = m_26_within,
+  "dash_dissym__PC2" = m_27_within,
+  "acs_globalscore__use_ratio" = m_28_within,
+  "acs_globalscore__variation_ratio" = m_29_within,
+  "acs_globalscore__simple_magnitude_ratio" = m_30_within,
+  "acs_globalscore__np_time" = m_31_within,
+  "acs_globalscore__np_only_time" = m_32_within,
+  "acs_globalscore__np_magnitude" = m_33_within,
+  "acs_globalscore__np_magnitude_sd" = m_34_within,
+  "acs_globalscore__PC1" = m_35_within,
+  "acs_globalscore__PC2" = m_36_within
+)
+
+mv_models <- list(total = mv_models_total, within = mv_models_within)
+
+# -----------------------------------------------------------------------------
+# Pull out the quantities of interest from each model into one data frame
+# Random-effect order in every model:
+#   1 = int_clin, 2 = int_acc, 3 = slope_clin, 4 = slope_acc
+# -----------------------------------------------------------------------------
+extract_mv <- function(m, get_ci = TRUE) {
+  V   <- matrix(getVarCov(m), 4, 4)
+  dimnames(V) <- list(c("int_clin", "int_acc", "slope_clin", "slope_acc"),
+                      c("int_clin", "int_acc", "slope_clin", "slope_acc"))
+  R   <- cov2cor(V)
+  out <- data.frame(
+    r_int_int      = R["int_clin",   "int_acc"],    # clinical int  <-> accel int
+    r_slope_slope  = R["slope_clin", "slope_acc"],  # clinical slope <-> accel slope
+    r_intC_slopeA  = R["int_clin",   "slope_acc"],  # clinical int  <-> accel slope
+    r_slopeC_intA  = R["slope_clin", "int_acc"],    # clinical slope <-> accel int
+    r_intC_slopeC  = R["int_clin",   "slope_clin"], # within clinical
+    r_intA_slopeA  = R["int_acc",    "slope_acc"],  # within accel
+    r_resid        = unname(coef(m$modelStruct$corStruct, unconstrained = FALSE)[1]),
+    sd_int_clin    = sqrt(V["int_clin",   "int_clin"]),
+    sd_int_acc     = sqrt(V["int_acc",    "int_acc"]),
+    sd_slope_clin  = sqrt(V["slope_clin", "slope_clin"]),
+    sd_slope_acc   = sqrt(V["slope_acc",  "slope_acc"]),
+    logLik         = as.numeric(logLik(m)),
+    AIC            = AIC(m),
+    BIC            = BIC(m),
+    n_obs          = nobs(m),
+    n_participants = unname(m$dims$ngrps[1])
+  )
+  
+  # Wald-type 95% CIs for the cross-outcome random-effect correlations.
+  # intervals() can fail when the approximate Hessian is not positive definite
+  # (often a sign that a variance component is near zero); NAs are returned then.
+  if (get_ci) {
+    re_nm <- colnames(getVarCov(m))
+    pick <- function(ci, i, j) {
+      nm <- c(paste0("cor(", re_nm[i], ",", re_nm[j], ")"),
+              paste0("cor(", re_nm[j], ",", re_nm[i], ")"))
+      row <- intersect(nm, rownames(ci))
+      if (length(row) == 0) return(c(NA_real_, NA_real_))
+      unlist(ci[row[1], c("lower", "upper")])
+    }
+    ci <- tryCatch(intervals(m, which = "var-cov")$reStruct[[1]], error = function(e) NULL)
+    if (is.null(ci)) {
+      out[c("r_int_int_lo", "r_int_int_hi", "r_slope_slope_lo", "r_slope_slope_hi")] <- NA_real_
+    } else {
+      out[c("r_int_int_lo",     "r_int_int_hi")]     <- pick(ci, 1, 2)
+      out[c("r_slope_slope_lo", "r_slope_slope_hi")] <- pick(ci, 3, 4)
     }
   }
+  out
 }
 
-# COMPILING SUMMARY CORRELATION TABLES -----------------------------------------
-# You can now easily bind these results:
-write.csv(bind_rows(results$main_slope), "summary_main_slopes.csv", row.names = FALSE)
-write.csv(bind_rows(results$main_int),   "summary_main_intercepts.csv", row.names = FALSE)
-write.csv(bind_rows(results$sec_slope),  "summary_sec_slopes.csv", row.names = FALSE)
-write.csv(bind_rows(results$sec_int),    "summary_sec_intercepts.csv", row.names = FALSE)
-
-
-
-
-
-# ==============================================================================
-# Part 7. MAJOR FIGURES FOR PUBLICATION ----
-# ==============================================================================
-
-# importing CB friendly WashU Color Scheme
-source("C:/Users/kelop/Box/WUSTL/washu_theme.R")
-
-
-
-# Spaghetti Plot of Shoulder Pain ----------------------------------------------
-# Spaghetti plot of just shoulder pain group and promis with ave in thick black 
-# line – going to use this with the flow diagram and your formula for a Methods
-# figure, like you have on slide 19.
-
-head(Dat2)
-summary(Dat2$dx)
-ggplot(data=Dat2 %>% filter(dx=="Shoulder Pain"), 
-       aes(x=time_numeric+1, y=promis_ul)) +
-  geom_line(aes(group=participant_id),
-            color=washu_cb_palette[7], alpha=0.5) +
-  stat_smooth(method="lm", lwd=1, se=FALSE, color=washu_cb_palette[4])+
-  #scale_fill_washu()+
-  #scale_color_washu()+
-  scale_x_continuous(limits=c(1, 3), breaks=c(seq(1:3))) +
-  scale_y_continuous(limits=c(20, 70)) +
-  labs(
-    title    = "People with Shoulder Pain",
-    #subtitle = sprintf(
-    #  "MCID = %.2f m/s | SD = %.2f m/s | Baseline–Outcome r = %.2f | α = %.2f | %d simulations",
-    #  mcid, sd_gait, rho_bl, alpha_level, nsims
-    #),
-    x = "Time Point",
-    y = "PROMIS Upper Extremity"
-  ) + theme_washu_bw()+
-  theme(axis.text.y=element_text(size=12),
-        axis.text.x=element_text(size=12), 
-        legend.text=element_text(size=12),
-        legend.title=element_text(size=12, face="bold"),
-        axis.title=element_text(size=12, face="bold"),
-        plot.title=element_text(size=12, face="bold", hjust=0),
-        panel.grid.minor = element_blank(),
-        strip.text = element_text(size=12, face="bold"),
-        legend.position = "none")
-
-getwd()
-
-ggsave("./fig_PROMISUL_over_time.jpeg",
-       plot = last_plot(),
-       scale = 1,
-       width = 4,
-       height = 3.5,
-       dpi = 300)
-
-
-
-
-
-# Plots of Correlations and Confidence intervals -------------------------------
-# 4 separate plots of correlations between accel variables and the 
-# 4 questionnaires: promis_UL, ACS global, DASH, MAL.
-# On these, make the intercept values gray and the slopes value black. 
-# The y-axis order and labels are: 
-# time, magnitude, variance, 
-# aff only time, use ratio, magnitude ratio, variation ratio, 
-# PC1, PC2.
-
-# Combine slope and intercept correlations for each analysis
-# add a metric variable to each subset of the results
-bind_rows(results$main_slope) %>%
-  mutate(Metric = "slopes")
-
-bind_rows(results$main_int) %>%
-  mutate(Metric = "intercepts")
-
-# bind these together into one:
-RESULTS <- rbind(bind_rows(results$main_slope) %>%
-                   mutate(Metric = "slopes"),
-                 bind_rows(results$main_int) %>%
-                   mutate(Metric = "intercepts")) %>%
-  mutate(
-    Clinical = factor(Clinical),
-    Accel = factor(Accel),
-    Accel = fct_relevel(Accel, 
-                        #Single Sensor Variables
-                        "np_time", 
-                        "np_magnitude", 
-                        "np_magnitude_sd", 
-                        #Two Sensor Variables 
-                        "np_only_time", "use_ratio", 
-                        "simple_magnitude_ratio", "variation_ratio",
-                        #PCS
-                        "PC1", "PC2"),
-    Accel = fct_recode(Accel, 
-                        #Single Sensor Variables
-                        "Aff. Time" = "np_time", 
-                        "Aff. Magnitude" ="np_magnitude", 
-                        "Aff. Variance"="np_magnitude_sd", 
-                        #Two Sensor Variables 
-                        "Aff. Only Time"="np_only_time", "Use Ratio"="use_ratio", 
-                        "Magnitude Ratio"="simple_magnitude_ratio", "Variation Ratio"="variation_ratio",
-                        #PCS
-                        "PC 1"="PC1", "PC 2"="PC2"),
-    Metric = factor(Metric)
-  )
-
-head(RESULTS)
-summary(RESULTS$Clinical)
-
-# Set Colorblind friendly pallette 
-cbPalette <- c("#56B4E9","#E69F00", "#009E73", "#999999","#CC79A7", 
-              "#0072B2", "#D55E00", "#0B6623", "#222222", "#882255",
-              "#2266CC",  "#8B4000", "#4CBB17", "#666666", "#6C244C")
-
-
-# Overall PROMIS UL Correlations ----
-ggplot(data=RESULTS %>% filter(Clinical=="promis_ul"), 
-       aes(x=Accel, y=R_Value)) +
-  annotate("rect", 
-           xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
-           fill = "grey80", alpha = 0.4) +
-  geom_hline(yintercept = c(-1, -0.5, 0, 0.5, 1.0), 
-             lty=c(1, 2, 2, 2, 1), 
-             col=c("black", "grey40", "black", "grey40", "black"))+
-  geom_point(aes(col=Metric, shape=Metric), position = position_dodge(width=0.5),
-             size=2) +
-  geom_errorbar(aes(col=Metric, ymin=CI_Lower, ymax=CI_Upper), width=0.3,
-                position = position_dodge(width=0.5)) +
-  scale_color_manual(values=cbPalette)+
-  scale_fill_manual(values=cbPalette)+
-  scale_x_discrete(limits=rev)+
-  scale_y_continuous(limits=c(-0.3,1), breaks=c(seq(-0.25,1,0.25))) +
-  labs(
-    title    = "PROMIS Upper Extremity Correlations",
-    x = NULL,
-    y = "Correlation (Pearson r)"
-  ) + theme_bw()+ coord_flip()+
-  theme(axis.text.y=element_text(size=12),
-        axis.text.x=element_text(size=12, angle=45, hjust=1), 
-        legend.text=element_text(size=12),
-        legend.title=element_text(size=12, face="bold"),
-        axis.title=element_text(size=12, face="bold"),
-        plot.title=element_text(size=12, face="bold", hjust=0),
-        panel.grid.minor = element_blank(),
-        strip.text = element_text(size=12, face="bold"),
-        legend.position = "bottom")
-
-getwd()
-
-ggsave("./fig_correlations_PROMISUL.jpeg",
-       plot = last_plot(),
-       scale = 1,
-       width = 6,
-       height = 4.5,
-       dpi = 300)
-
-
-
-# Overall ACS Global Correlations ----
-summary(RESULTS$Clinical)
-ggplot(data=RESULTS %>% filter(Clinical=="acs_globalscore"), 
-       aes(x=Accel, y=R_Value)) +
-  annotate("rect", 
-           xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
-           fill = "grey80", alpha = 0.4) +
-  geom_hline(yintercept = c(-1, -0.5, 0, 0.5, 1.0), 
-             lty=c(1, 2, 2, 2, 1), 
-             col=c("black", "grey40", "black", "grey40", "black"))+
-  geom_point(aes(col=Metric, shape=Metric), position = position_dodge(width=0.5),
-             size=2) +
-  geom_errorbar(aes(col=Metric, ymin=CI_Lower, ymax=CI_Upper), width=0.3,
-                position = position_dodge(width=0.5)) +
-  scale_color_manual(values=cbPalette)+
-  scale_fill_manual(values=cbPalette)+
-  scale_x_discrete(limits=rev)+
-  scale_y_continuous(limits=c(-0.3,1), breaks=c(seq(-0.25,1,0.25))) +
-  labs(
-    title    = "ACS Global Correlations",
-    x = NULL,
-    y = "Correlation (Pearson r)"
-  ) + theme_bw()+ coord_flip()+
-  theme(axis.text.y=element_text(size=12),
-        axis.text.x=element_text(size=12, angle=45, hjust=1), 
-        legend.text=element_text(size=12),
-        legend.title=element_text(size=12, face="bold"),
-        axis.title=element_text(size=12, face="bold"),
-        plot.title=element_text(size=12, face="bold", hjust=0),
-        panel.grid.minor = element_blank(),
-        strip.text = element_text(size=12, face="bold"),
-        legend.position = "bottom")
-
-getwd()
-
-ggsave("./fig_correlations_ACSglobal.jpeg",
-       plot = last_plot(),
-       scale = 1,
-       width = 6,
-       height = 4.5,
-       dpi = 300)
-
-
-
-# Overall DASH Correlations ----
-summary(RESULTS$Clinical)
-ggplot(data=RESULTS %>% filter(Clinical=="dash_dissym"), 
-       aes(x=Accel, y=R_Value)) +
-  annotate("rect", 
-           xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
-           fill = "grey80", alpha = 0.4) +
-  geom_hline(yintercept = c(-1, -0.5, 0, 0.5, 1.0), 
-             lty=c(1, 2, 2, 2, 1), 
-             col=c("black", "grey40", "black", "grey40", "black"))+
-  geom_point(aes(col=Metric, shape=Metric), position = position_dodge(width=0.5),
-             size=2) +
-  geom_errorbar(aes(col=Metric, ymin=CI_Lower, ymax=CI_Upper), width=0.3,
-                position = position_dodge(width=0.5)) +
-  scale_color_manual(values=cbPalette)+
-  scale_fill_manual(values=cbPalette)+
-  scale_x_discrete(limits=rev)+
-  scale_y_continuous(limits=c(-1,0.3), breaks=c(seq(-1,0.25,0.25))) +
-  labs(
-    title    = "DASH Correlations",
-    x = NULL,
-    y = "Correlation (Pearson r)"
-  ) + theme_bw()+ coord_flip()+
-  theme(axis.text.y=element_text(size=12),
-        axis.text.x=element_text(size=12, angle=45, hjust=1), 
-        legend.text=element_text(size=12),
-        legend.title=element_text(size=12, face="bold"),
-        axis.title=element_text(size=12, face="bold"),
-        plot.title=element_text(size=12, face="bold", hjust=0),
-        panel.grid.minor = element_blank(),
-        strip.text = element_text(size=12, face="bold"),
-        legend.position = "bottom")
-
-getwd()
-
-ggsave("./fig_correlations_DASH.jpeg",
-       plot = last_plot(),
-       scale = 1,
-       width = 6,
-       height = 4.5,
-       dpi = 300)
-
-
-
-
-# Overall MAL Correlations ----
-summary(RESULTS$Clinical)
-ggplot(data=RESULTS %>% filter(Clinical=="mal_aou"), 
-       aes(x=Accel, y=R_Value)) +
-  annotate("rect", 
-           xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
-           fill = "grey80", alpha = 0.4) +
-  geom_hline(yintercept = c(-1, -0.5, 0, 0.5, 1.0), 
-             lty=c(1, 2, 2, 2, 1), 
-             col=c("black", "grey40", "black", "grey40", "black"))+
-  geom_point(aes(col=Metric, shape=Metric), position = position_dodge(width=0.5),
-             size=2) +
-  geom_errorbar(aes(col=Metric, ymin=CI_Lower, ymax=CI_Upper), width=0.3,
-                position = position_dodge(width=0.5)) +
-  scale_color_manual(values=cbPalette)+
-  scale_fill_manual(values=cbPalette)+
-  scale_x_discrete(limits=rev)+
-  scale_y_continuous(limits=c(-0.3,1), breaks=c(seq(-0.25,1,0.25))) +
-  labs(
-    title    = "Motor Activity Log Correlations",
-    x = NULL,
-    y = "Correlation (Pearson r)"
-  ) + theme_bw()+ coord_flip()+
-  theme(axis.text.y=element_text(size=12),
-        axis.text.x=element_text(size=12, angle=45, hjust=1), 
-        legend.text=element_text(size=12),
-        legend.title=element_text(size=12, face="bold"),
-        axis.title=element_text(size=12, face="bold"),
-        plot.title=element_text(size=12, face="bold", hjust=0),
-        panel.grid.minor = element_blank(),
-        strip.text = element_text(size=12, face="bold"),
-        legend.position = "bottom")
-
-getwd()
-
-ggsave("./fig_correlations_MALAOU.jpeg",
-       plot = last_plot(),
-       scale = 1,
-       width = 6,
-       height = 4.5,
-       dpi = 300)
-
-
-
-
-# Separate scatter plots -------------------------------------------------------
-
-library(ggpubr) # for easy calculation and insertion of r/p-values in plot
-
-# 1. np_magnitude intercepts vs. promis intercepts
-head(main_analysis_data) # contains all intercepts and slopes
-head(RESULTS) # contains correlation values for different comparisons
-
-ggplot(data=main_analysis_data %>%
-         mutate(dx = fct_recode(dx, # renaming long variables for plotting, applies to plot only
-                                "Fracture - Distal" = "Fracture, Distal Radius",
-                                "Fracture - Proximal" = "Fracture, Clavicle or Proximal Humerus")), 
-       aes(y=abs_int_promis_ul, x=abs_int_np_magnitude)) +
-  geom_point(aes(col=dx, shape=dx), alpha=0.5, size=2.5) +
-  stat_smooth(method="lm", se=TRUE, col="black", lty=2)+
-  stat_cor(method = "pearson", label.x = 15, label.y = 68)+
-  scale_color_washu()+
-  scale_fill_washu()+
-  scale_shape_manual(values=c(16, 17, 15, 3, 7, 8, 1))+
-  scale_x_continuous()+
-  scale_y_continuous(limits=c(10,70), breaks=c(seq(10, 70, 10)))+
-  labs(
-    #title    = "Intercepts from Mixed Models",
-    y = "PROMIS Upper Extremity",
-    x = "Aff. Magnitude "
-  ) + theme_washu_bw()+
-  theme(axis.text.y=element_text(size=12),
-        axis.text.x=element_text(size=12, angle=45, hjust=1), 
-        legend.text=element_text(size=10),
-        legend.title=element_text(size=10, face="bold"),
-        axis.title=element_text(size=12, face="bold"),
-        plot.title=element_text(size=12, face="bold", hjust=0),
-        panel.grid.minor = element_blank(),
-        strip.text = element_text(size=12, face="bold"),
-        legend.position = "right")
-
-
-ggsave("./fig_scatter_PROMIS_v_Magnitude_intercepts.jpeg",
-       plot = last_plot(),
-       scale = 1,
-       width = 7,
-       height = 5,
-       dpi = 300)
-
-
-
-
-# 1. 2. np_magnitude slopes vs promis slopes
-head(main_analysis_data) # contains all intercepts and slopes
-
-ggplot(data=main_analysis_data %>%
-         mutate(dx = fct_recode(dx, # renaming long variables for plotting, applies to plot only
-                                "Fracture - Distal" = "Fracture, Distal Radius",
-                                "Fracture - Proximal" = "Fracture, Clavicle or Proximal Humerus")), 
-       aes(y=abs_slope_promis_ul, x=abs_slope_np_magnitude)) +
-  geom_point(aes(col=dx, shape=dx), alpha=0.5, size=2.5) +
-  stat_smooth(method="lm", se=TRUE, col="black", lty=2)+
-  stat_cor(method = "pearson", label.x = 3, label.y = -4)+
-  scale_color_washu()+
-  scale_fill_washu()+
-  scale_shape_manual(values=c(16, 17, 15, 3, 7, 8, 1))+
-  scale_x_continuous(limits=c(-5, 10), breaks=c(seq(-5, 10, 2.5)))+
-  scale_y_continuous(limits=c(-10, 15), breaks=c(seq(-10, 15, 5)))+
-  labs(
-    #title    = "Slopes from Mixed Models",
-    y = "Change in PROMIS Upper Extremity",
-    x = "Change in Aff. Magnitude"
-  ) + theme_washu_bw()+
-  theme(axis.text.y=element_text(size=12),
-        axis.text.x=element_text(size=12, angle=45, hjust=1), 
-        legend.text=element_text(size=10),
-        legend.title=element_text(size=10, face="bold"),
-        axis.title=element_text(size=12, face="bold"),
-        plot.title=element_text(size=12, face="bold", hjust=0),
-        panel.grid.minor = element_blank(),
-        strip.text = element_text(size=12, face="bold"),
-        legend.position = "right")
-
-
-ggsave("./fig_scatter_PROMIS_v_Magnitude_slopes.jpeg",
-       plot = last_plot(),
-       scale = 1,
-       width = 7,
-       height = 5,
-       dpi = 300)
-
-
-
-
-# Part 8. Full Conditional Group Models and Figure 4 --------------------------
-head(Dat2)
-summary(Dat2$time_numeric)
-
-# Set contrasts globally to sum and polynomial
-options(contrasts = c(unordered = "contr.sum", ordered = "contr.poly"))
-
-
-
-
-# ---- Clinical Measures ----
-# PROMIS - UL ----
-sink("results_PROMIS_UL.txt")
-cat("################### PROMIS UL - Mixed Model ###################\n")
-promis_mod <- lmer( promis_ul ~ 
-                      # Fixed Effects
-                      time_numeric * dx + 
-                      # Random Effects
-                      (1 + time_numeric | participant_id), 
-                    data = Dat2, REML = FALSE)
-cat("--------------------------------------------------------------\n\n\n")
-cat("################### Regression Table ###################\n")
-cat("Note contr.sum/contr.poly used for factors; Time numeric = 0,1,2\n")
-summary(promis_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### ANOVA Table ###################\n")
-anova(promis_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("############## Estimated Marginal Means ###############\n")
-# Get trends (slopes) for each dx group and test pairwise differences between them
-library(emmeans)
-promis_trends <- emtrends(promis_mod, 
-                          trt.vs.ctrl ~ dx, # we don't want all pairwise comparisons
-                          var = "time_numeric", #specify trend we want
-                          adj="none", # apply no correction for multiple comparisons yet
-                          ref = "Control" # everthing is compared back to the "Control" group as named in the data
-                          )
-cat("--------------------------------------------------------------\n\n\n")
-promis_trends
-cat("--------------------------------------------------------------\n\n\n")
-sink()
-
-
-
-# ACS Global ----
-sink("results_ACS_global.txt")
-cat("################### ACS GLOBAL - Mixed Model ###################\n")
-acs_mod <- lmer(acs_globalscore ~ 
-                      # Fixed Effects
-                      time_numeric * dx + 
-                      # Random Effects
-                      (1 + time_numeric | participant_id), 
-                    data = Dat2, REML = FALSE)
-cat("--------------------------------------------------------------\n\n\n")
-cat("################### Regression Table ###################\n")
-cat("Note contr.sum/contr.poly used for factors; Time numeric = 0,1,2\n")
-summary(acs_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### ANOVA Table ###################\n")
-anova(acs_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("############### Estimated Marginal Means ##############\n")
-# Get trends (slopes) for each dx group and test pairwise differences between them
-acs_trends <- emtrends(acs_mod, 
-                          trt.vs.ctrl ~ dx, # we don't want all pairwise comparisons
-                          var = "time_numeric", #specify trend we want
-                          adj="none", # apply no correction for multiple comparisons yet
-                          ref = "Control" # everthing is compared back to the "Control" group as named in the data
+mv_results <- do.call(rbind, lapply(names(mv_models), function(type) {
+  do.call(rbind, lapply(names(mv_models[[type]]), function(nm) {
+    parts <- strsplit(nm, "__")[[1]]
+    cbind(type = type, clinical = parts[1], accel = parts[2],
+          extract_mv(mv_models[[type]][[nm]]))
+  }))
+}))
+rownames(mv_results) <- NULL
+
+# Quick looks
+mv_results[, c("type", "clinical", "accel", "r_int_int", "r_slope_slope",
+               "r_int_int_lo", "r_int_int_hi", "r_slope_slope_lo", "r_slope_slope_hi")]
+
+# 4 x 9 grids of the two headline correlations, total vs. within
+xtabs(r_int_int     ~ clinical + accel, data = subset(mv_results, type == "total"))
+xtabs(r_int_int     ~ clinical + accel, data = subset(mv_results, type == "within"))
+xtabs(r_slope_slope ~ clinical + accel, data = subset(mv_results, type == "total"))
+xtabs(r_slope_slope ~ clinical + accel, data = subset(mv_results, type == "within"))
+
+# Side-by-side total vs. within for each pair
+mv_wide <- reshape(
+  mv_results[, c("type", "clinical", "accel", "r_int_int", "r_slope_slope")],
+  idvar = c("clinical", "accel"), timevar = "type", direction = "wide"
 )
-cat("--------------------------------------------------------------\n\n\n")
+mv_wide
 
-acs_trends
-cat("--------------------------------------------------------------\n\n\n")
-sink()
+# Full output for any single model, e.g.
+# summary(mv_models$total[["promis_ul__use_ratio"]])
+# VarCorr(mv_models$within[["promis_ul__use_ratio"]])
 
-
-# DASH ----
-sink("results_DASH_dissym.txt")
-cat("################### DASH - Mixed Model ###################\n")
-dash_mod <- lmer(dash_dissym ~ 
-                  # Fixed Effects
-                  time_numeric * dx + 
-                  # Random Effects
-                  (1 + time_numeric | participant_id), 
-                data = Dat2, REML = FALSE)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### Regression Table ###################\n")
-cat("Note contr.sum/contr.poly used for factors; Time numeric = 0,1,2\n")
-summary(dash_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### ANOVA Table ###################\n")
-anova(dash_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("############### Estimated Marginal Means ##############\n")
-# Get trends (slopes) for each dx group and test pairwise differences between them
-dash_trends <- emtrends(dash_mod, 
-                       pairwise ~ dx, # Controls do not have DASH scores
-                       var = "time_numeric", #specify trend we want
-                       adj="none", # apply no correction for multiple comparisons yet
-                       # ref = "Control" # everthing is compared back to the "Control" group as named in the data
-)
-cat("--------------------------------------------------------------\n\n\n")
-
-dash_trends
-
-cat("--------------------------------------------------------------\n\n\n")
-sink()
-
-
-
-# MAL ----
-sink("results_MAL_AOU.txt")
-cat("################### MAL AOU - Mixed Model ###################\n")
-mal_mod <- lmer(mal_aou ~ 
-                   # Fixed Effects
-                   time_numeric * dx + 
-                   # Random Effects
-                   (1 + time_numeric | participant_id), 
-                 data = Dat2, REML = FALSE)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### Regression Table ###################\n")
-cat("Note contr.sum/contr.poly used for factors; Time numeric = 0,1,2")
-summary(mal_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### ANOVA Table ###################\n")
-anova(mal_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("############### Estimated Marginal Means ##############\n")
-# Get trends (slopes) for each dx group and test pairwise differences between them
-mal_trends <- emtrends(mal_mod, 
-                        pairwise ~ dx, # Controls do not have MAL scores
-                        var = "time_numeric", #specify trend we want
-                        adj="none", # apply no correction for multiple comparisons yet
-                        # ref = "Control" # everthing is compared back to the "Control" group as named in the data
-)
-cat("--------------------------------------------------------------\n\n\n")
-
-mal_trends
-
-cat("--------------------------------------------------------------\n\n\n")
-sink()
-
-
-
-
-# ---- Accelerometry Measures ----
-# NP Magnitude ----
-sink("results_NP_Magnitude.txt")
-cat("################### NP Magnitude - Mixed Model ###################\n")
-mag_mod <- lmer(np_magnitude ~ 
-                  # Fixed Effects
-                  time_numeric * dx + 
-                  # Random Effects
-                  (1 + time_numeric | participant_id), 
-                data = Dat2, REML = FALSE)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### Regression Table ###################\n")
-cat("Note contr.sum/contr.poly used for factors; Time numeric = 0,1,2\n")
-summary(mag_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### ANOVA Table ###################\n")
-anova(mag_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("############### Estimated Marginal Means ##############\n")
-# Get trends (slopes) for each dx group and test pairwise differences between them
-mag_trends <- emtrends(mag_mod, 
-                       trt.vs.ctrl ~ dx, # we don't want all pairwise comparisons
-                       var = "time_numeric", #specify trend we want
-                       adj="none", # apply no correction for multiple comparisons yet
-                       ref = "Control" # everthing is compared back to the "Control" group as named in the data
-)
-cat("--------------------------------------------------------------\n\n\n")
-
-mag_trends
-
-cat("--------------------------------------------------------------\n\n\n")
-sink()
-
-
-
-# NP Variability ----
-sink("results_NP_Magnitude_SD.txt")
-cat("################### NP Mag. SD - Mixed Model ###################\n")
-var_mod <- lmer(np_magnitude_sd ~ 
-                  # Fixed Effects
-                  time_numeric * dx + 
-                  # Random Effects
-                  (1 + time_numeric | participant_id), 
-                data = Dat2, REML = FALSE)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### Regression Table ###################\n")
-cat("Note contr.sum/contr.poly used for factors; Time numeric = 0,1,2")
-summary(var_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### ANOVA Table ###################\n")
-anova(var_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("############### Estimated Marginal Means ##############\n")
-# Get trends (slopes) for each dx group and test pairwise differences between them
-var_trends <- emtrends(var_mod, 
-                       trt.vs.ctrl ~ dx, # we don't want all pairwise comparisons
-                       var = "time_numeric", #specify trend we want
-                       adj="none", # apply no correction for multiple comparisons yet
-                       ref = "Control" # everthing is compared back to the "Control" group as named in the data
-)
-
-cat("--------------------------------------------------------------\n\n\n")
-var_trends
-cat("--------------------------------------------------------------\n\n\n")
-sink()
-
-
-
-# NP Time ----
-sink("results_NP_Time.txt")
-cat("################### NP TIME - Mixed Model ###################\n")
-time_mod <- lmer(np_time ~ 
-                  # Fixed Effects
-                  time_numeric * dx + 
-                  # Random Effects
-                  (1 + time_numeric | participant_id), 
-                data = Dat2, REML = FALSE)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### Regression Table ###################\n")
-cat("Note contr.sum/contr.poly used for factors; Time numeric = 0,1,2\n")
-summary(time_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### ANOVA Table ###################\n")
-anova(time_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("############### Estimated Marginal Means ##############\n")
-# Get trends (slopes) for each dx group and test pairwise differences between them
-time_trends <- emtrends(time_mod, 
-                       trt.vs.ctrl ~ dx, # we don't want all pairwise comparisons
-                       var = "time_numeric", #specify trend we want
-                       adj="none", # apply no correction for multiple comparisons yet
-                       ref = "Control" # everthing is compared back to the "Control" group as named in the data
-)
-
-cat("--------------------------------------------------------------\n\n\n")
-time_trends
-cat("--------------------------------------------------------------\n\n\n")
-sink()
-
-
-
-# NP Only Time ----
-sink("results_NP_Only_Time.txt")
-cat("################### NP ONLY TIME - Mixed Model ###################\n")
-timeOnly_mod <- lmer(np_only_time ~ 
-                   # Fixed Effects
-                   time_numeric * dx + 
-                   # Random Effects
-                   (1 + time_numeric | participant_id), 
-                 data = Dat2, REML = FALSE)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### Regression Table ###################\n")
-cat("Note contr.sum/contr.poly used for factors; Time numeric = 0,1,2\n")
-summary(timeOnly_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### ANOVA Table ###################\n")
-anova(timeOnly_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("############### Estimated Marginal Means ##############\n")
-# Get trends (slopes) for each dx group and test pairwise differences between them
-timeOnly_trends <- emtrends(timeOnly_mod, 
-                        trt.vs.ctrl ~ dx, # we don't want all pairwise comparisons
-                        var = "time_numeric", #specify trend we want
-                        adj="none", # apply no correction for multiple comparisons yet
-                        ref = "Control" # everthing is compared back to the "Control" group as named in the data
-)
-
-cat("--------------------------------------------------------------\n\n\n")
-timeOnly_trends
-cat("--------------------------------------------------------------\n\n\n")
-sink()
-
-
-# Use Ratio ----
-sink("results_UseRatio.txt")
-cat("################### USE RATIO - Mixed Model ###################\n")
-cat("--------------------------------------------------------------\n\n\n")
-useRatio_mod <- lmer(use_ratio ~ 
-                       # Fixed Effects
-                       time_numeric * dx + 
-                       # Random Effects
-                       (1 + time_numeric | participant_id), 
-                     data = Dat2, REML = FALSE)
-cat("################### Regression Table ###################\n")
-cat("Note contr.sum/contr.poly used for factors; Time numeric = 0,1,2\n")
-summary(useRatio_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### ANOVA Table ###################\n")
-anova(useRatio_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("############### Estimated Marginal Means ##############\n")
-# Get trends (slopes) for each dx group and test pairwise differences between them
-useRatio_trends <- emtrends(useRatio_mod, 
-                            trt.vs.ctrl ~ dx, # we don't want all pairwise comparisons
-                            var = "time_numeric", #specify trend we want
-                            adj="none", # apply no correction for multiple comparisons yet
-                            ref = "Control" # everthing is compared back to the "Control" group as named in the data
-)
-
-cat("--------------------------------------------------------------\n\n\n")
-useRatio_trends
-cat("--------------------------------------------------------------\n\n\n")
-sink()
-
-
-
-# Variation Ratio ----
-sink("results_VariationRatio.txt")
-cat("################### VAR. RATIO - Mixed Model ###################\n")
-varRatio_mod <- lmer(variation_ratio ~ 
-                       # Fixed Effects
-                       time_numeric * dx + 
-                       # Random Effects
-                       (1 + time_numeric | participant_id), 
-                     data = Dat2, REML = FALSE)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### Regression Table ###################\n")
-cat("Note contr.sum/contr.poly used for factors; Time numeric = 0,1,2\n")
-summary(varRatio_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### ANOVA Table ###################\n")
-anova(varRatio_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("############### Estimated Marginal Means ##############\n")
-# Get trends (slopes) for each dx group and test pairwise differences between them
-varRatio_trends <- emtrends(varRatio_mod, 
-                            trt.vs.ctrl ~ dx, # we don't want all pairwise comparisons
-                            var = "time_numeric", #specify trend we want
-                            adj="none", # apply no correction for multiple comparisons yet
-                            ref = "Control" # everthing is compared back to the "Control" group as named in the data
-)
-
-cat("--------------------------------------------------------------\n\n\n")
-varRatio_trends
-cat("--------------------------------------------------------------\n\n\n")
-sink()
-
-
-
-# PC1 ----
-sink("results_PC1.txt")
-cat("################### PC1 - Mixed Model ###################\n")
-PC1_mod <- lmer(PC1 ~ 
-                       # Fixed Effects
-                       time_numeric * dx + 
-                       # Random Effects
-                       (1 + time_numeric | participant_id), 
-                     data = Dat2, REML = FALSE)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### Regression Table ###################\n")
-cat("Note contr.sum/contr.poly used for factors; Time numeric = 0,1,2\n")
-summary(PC1_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### ANOVA Table ###################\n")
-anova(PC1_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("############### Estimated Marginal Means ##############\n")
-# Get trends (slopes) for each dx group and test pairwise differences between them
-PC1_trends <- emtrends(PC1_mod, 
-                            trt.vs.ctrl ~ dx, # we don't want all pairwise comparisons
-                            var = "time_numeric", #specify trend we want
-                            adj="none", # apply no correction for multiple comparisons yet
-                            ref = "Control" # everthing is compared back to the "Control" group as named in the data
-)
-cat("--------------------------------------------------------------\n\n\n")
-PC1_trends
-cat("--------------------------------------------------------------\n\n\n")
-sink()
-
-
-
-# PC2 ----
-sink("results_PC2.txt")
-cat("################### PC2 - Mixed Model ###################\n")
-PC2_mod <- lmer(PC2 ~ 
-                  # Fixed Effects
-                  time_numeric * dx + 
-                  # Random Effects
-                  (1 + time_numeric | participant_id), 
-                data = Dat2, REML = FALSE)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### Regression Table ###################\n")
-cat("Note contr.sum/contr.poly used for factors; Time numeric = 0,1,2\n")
-summary(PC2_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("################### ANOVA Table ###################\n")
-anova(PC2_mod)
-cat("--------------------------------------------------------------\n\n\n")
-
-cat("############### Estimated Marginal Means ##############\n")
-# Get trends (slopes) for each dx group and test pairwise differences between them
-PC2_trends <- emtrends(PC2_mod, 
-                       trt.vs.ctrl ~ dx, # we don't want all pairwise comparisons
-                       var = "time_numeric", #specify trend we want
-                       adj="none", # apply no correction for multiple comparisons yet
-                       ref = "Control" # everthing is compared back to the "Control" group as named in the data
-)
-cat("--------------------------------------------------------------\n\n\n")
-PC2_trends
-cat("--------------------------------------------------------------\n\n\n")
-sink()
-
-
-
-
-
-
-# Figure 4 Plot of Affected Magnitude ------------------------------------------
-# 1. Define evaluated time points 
-# 
-time_grid <- seq(
-  from = min(Dat2$time_numeric, na.rm = TRUE),
-  to   = max(Dat2$time_numeric, na.rm = TRUE),
-  length.out = 3
-)
-
-# 2. Extract Estimated Marginal Means across time points
-emm_data <- emmeans(mag_mod, ~ dx * time_numeric, at = list(time_numeric = time_grid)) %>%
-  as.data.frame()
-
-
-# add categorical time for plotting
-emm_data <- emm_data %>% 
-  mutate(time = factor(ifelse(time_numeric==0, "Time 1",
-                              ifelse(time_numeric==1, "Time 2",
-                                     "Time 3")))) %>% 
-  arrange(dx, time)
-
-# 3. Create Figure 4
-ggplot(data=emm_data %>% 
-         mutate(dx = fct_recode(dx, # renaming long variables for plotting, applies to plot only
-                                "Fracture - Distal" = "Fracture, Distal Radius",
-                                "Fracture - Proximal" = "Fracture, Clavicle or Proximal Humerus")), 
-       aes(x = time, y = emmean, color = dx, fill = dx)) +
-  # 95% Confidence Interval Ribbons (translucent)
-  geom_ribbon(aes(ymin = lower.CL, ymax = upper.CL, group=dx), alpha = 0.15, color = NA) +
-  # Estimated mean trajectories
-  geom_line(aes(group=dx), linewidth = 1) +
-  # Estimated mean points
-  geom_point(aes(shape=dx), size = 3) +
-  # Custom color palettes (replace with your exact hex codes from Figs 2B/2C if applicable)
-  scale_color_washu()+
-  scale_fill_washu()+
-  scale_shape_manual(values=c(16, 17, 15, 3, 7, 8, 1))+
-  # Labels and publication-ready formatting
-  labs(
-    x = NULL,
-    y = "Aff. Magnitude",
-    #title = "Estimated Marginal Means by Condition"
-  ) +
-  theme_washu_bw()+
-  theme(axis.text.y=element_text(size=14),
-        axis.text.x=element_text(size=14, angle=45, hjust=1, face="bold"), 
-        legend.text=element_text(size=12),
-        legend.title=element_text(size=12, face="bold"),
-        axis.title=element_text(size=14, face="bold"),
-        plot.title=element_text(size=14, face="bold", hjust=0),
-        panel.grid.minor = element_blank(),
-        strip.text = element_text(size=14, face="bold"),
-        legend.position = "right")
-
-
-ggsave("./fig_emTrends_Magnitude_byDx.jpeg",
-       plot = last_plot(),
-       scale = 1,
-       width = 7,
-       height = 4,
-       dpi = 300)
-
-
-
-
-
-
-
-
-
-################################################################################
-# Part 9: MDC for Accel Variables in the Control Group ------------------------
-################################################################################
-
-colnames(Dat2)
-# we want to calculate MDCs for the following:
-var_names <- c("np_magnitude", "np_time",  "np_magnitude_sd",
-               "np_only_time", "use_ratio", "variation_ratio",
-               "simple_magnitude_ratio")
-
-#Models ----
-cat("################### NP Magnitude - MDC ###################\n")
-mag_ctl <- lmer(np_magnitude ~ 
-                  # Fixed Effects
-                  time_numeric + 
-                  # Random Effects
-                  (1 + time_numeric || participant_id), # forced to be orthogonal for this model due to boundary warning
-                data = Dat2 %>% filter(dx=="Control"), 
-                REML = TRUE)
-mag_ctl
-
-cat("################### NP Time - MDC ###################\n")
-time_ctl <- lmer(np_time ~ 
-                  # Fixed Effects
-                  time_numeric + 
-                  # Random Effects
-                  (1 + time_numeric | participant_id),
-                data = Dat2 %>% filter(dx=="Control"), 
-                REML = TRUE)
-time_ctl
-
-cat("################### NP Magnitude SD - MDC ###################\n")
-var_ctl <- lmer(np_magnitude_sd ~ 
-                   # Fixed Effects
-                   time_numeric + 
-                   # Random Effects
-                   (1 + time_numeric | participant_id),
-                 data = Dat2 %>% filter(dx=="Control"), 
-                 REML = TRUE)
-var_ctl
-
-cat("################### NP Only Time - MDC ###################\n")
-onlyTime_ctl <- lmer(np_only_time ~ 
-                  # Fixed Effects
-                  time_numeric + 
-                  # Random Effects
-                  (1 + time_numeric || participant_id), # orthogonal to avoid boundary
-                data = Dat2 %>% filter(dx=="Control"), 
-                REML = TRUE)
-onlyTime_ctl
-
-cat("################### Use Ratio - MDC ###################\n")
-useRatio_ctl <- lmer(use_ratio ~ 
-                       # Fixed Effects
-                       time_numeric + 
-                       # Random Effects
-                       (1 + time_numeric || participant_id), # orthogonal to avoid boundary
-                     data = Dat2 %>% filter(dx=="Control"), 
-                     REML = TRUE)
-useRatio_ctl
-
-cat("################### Variation Ratio - MDC ###################\n")
-varRatio_ctl <- lmer(variation_ratio ~ 
-                       # Fixed Effects
-                       time_numeric + 
-                       # Random Effects
-                       (1 + time_numeric || participant_id), # orthogonal to avoid boundary
-                     data = Dat2 %>% filter(dx=="Control"), 
-                     REML = TRUE)
-varRatio_ctl
-
-cat("################### Magnitude Ratio - MDC ###################\n")
-magRatio_ctl <- lmer(simple_magnitude_ratio ~ 
-                       # Fixed Effects
-                       time_numeric + 
-                       # Random Effects
-                       (1 + time_numeric || participant_id), # orthogonal to avoid boundary
-                     data = Dat2 %>% filter(dx=="Control"), 
-                     REML = TRUE)
-magRatio_ctl
-
-
-
-
-
-# function to extract variance components and calculate MDC ----
-extract_var_components <- function(model_list) {
-  
-  extract_single <- function(model, model_name) {
-    # Extract VarCorr data frame
-    vc_df <- as.data.frame(VarCorr(model))
-    
-    # Extract Standard Deviations (sdcor)
-    sd_int   <- vc_df$sdcor[vc_df$var1 == "(Intercept)" & is.na(vc_df$var2)]
-    sd_slope <- vc_df$sdcor[vc_df$var1 == "time_numeric" & is.na(vc_df$var2)]
-    sd_res   <- sigma(model)
-    
-    # Defaults if a component is missing
-    sd_int   <- ifelse(length(sd_int) == 0, 0, sd_int)
-    sd_slope <- ifelse(length(sd_slope) == 0, 0, sd_slope)
-    
-    tibble::tibble(
-      outcome       = model_name,
-      sd_intercept  = sd_int,
-      sd_slope      = sd_slope,
-      sd_residual   = sd_res,
-      var_intercept = sd_int^2,
-      var_slope     = sd_slope^2,
-      var_residual  = sd_res^2
-    )
-  }
-  
-  purrr::imap_dfr(model_list, extract_single)
-}
-
-
-
-# Create a named list of your control models
-control_models <- list(
-  "NP Magnitude"    = mag_ctl,
-  "NP Time"         = time_ctl,
-  "NP Magnitude SD" = var_ctl,
-  "NP Only Time"    = onlyTime_ctl,
-  "Use Ratio"       = useRatio_ctl,
-  "Variation Ratio" = varRatio_ctl,
-  "Magnitude Ratio" = magRatio_ctl
-)
-
-
-# extract components and calculate MDC
-# 1. Extract variance components
-var_table <- extract_var_components(control_models)
-
-# 2. Add SD_diff and MDC95 for custom time intervals (delta_t) using mutate()
-mdc_results <- var_table %>%
-  mutate(
-    # Example: 1-week interval (delta_t = 1/6); 1-day interval (delta_t = 1/(6*7))
-    sd_diff_1day   = sqrt(2 * var_residual + ((1/(6*7)) * sd_slope)^2),
-    mdc95_1day     = 1.96 * sd_diff_1day,
-    
-    # Example: 1.5 months = 1-step interval (delta_t = 1)
-    sd_diff_1step = sqrt(2 * var_residual + (1 * sd_slope)^2),
-    mdc95_1step   = 1.96 * sd_diff_1step,
-    
-    # Example: 3 months = 2-step interval (delta_t = 2)
-    sd_diff_2step = sqrt(2 * var_residual + (2 * sd_slope)^2),
-    mdc95_2step   = 1.96 * sd_diff_2step
-    
-  )
-
-# check values against models:
-var_table 
-mdc_results
-
-write.csv(mdc_results, "./results_accel_MDCs.csv")
+# saveRDS(mv_models,  "mv_models.rds")
+# write.csv(mv_results, "mv_results.csv", row.names = FALSE)
