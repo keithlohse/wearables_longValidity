@@ -19,7 +19,14 @@ setwd("C:/Users/kelop/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSens
 list.files()
 
 # Read in final analytic sample raw data (from Script 06)
+DATA <- read.csv("./analyticSample.csv", header=TRUE, stringsAsFactors = TRUE)
 
 # Read in all multivariate model results (from script 06)
+MODELS <- readRDS("./mv_models.rds")
+
 
 # Read in correlations and boot CIs from mixed models (from script 06)
+CORS <- read.csv("./mv_results_boot.csv", header=TRUE, stringsAsFactors = TRUE)
+
+
+
