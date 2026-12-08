@@ -24,7 +24,7 @@ library(lmerTest)
 library(tidyverse)
 
 # Set the directory
-setwd("C:/Users/kelop/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
+setwd("C:/Users/lohse/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
 list.files()
 
 # load the 5th file from the Wearables Data Analysis pipeline (i.e, "data_allCleanCombined_DATE.csv")
@@ -1821,12 +1821,82 @@ mv_models_within <- list(
 
 mv_models <- list(total = mv_models_total, within = mv_models_within)
 
+
+# -----------------------------------------------------------------------------
+# Pull out the quantities of interest from each model into one data frame
+# Random-effect order in every model:
+#   1 = int_clin, 2 = int_acc, 3 = slope_clin, 4 = slope_acc
+# -----------------------------------------------------------------------------
+extract_mv <- function(m, get_ci = TRUE) {
+  V   <- matrix(getVarCov(m), 4, 4)
+  dimnames(V) <- list(c("int_clin", "int_acc", "slope_clin", "slope_acc"),
+                      c("int_clin", "int_acc", "slope_clin", "slope_acc"))
+  R   <- cov2cor(V)
+  out <- data.frame(
+    r_int_int      = R["int_clin",   "int_acc"],    # clinical int  <-> accel int
+    r_slope_slope  = R["slope_clin", "slope_acc"],  # clinical slope <-> accel slope
+    r_intC_slopeA  = R["int_clin",   "slope_acc"],  # clinical int  <-> accel slope
+    r_slopeC_intA  = R["slope_clin", "int_acc"],    # clinical slope <-> accel int
+    r_intC_slopeC  = R["int_clin",   "slope_clin"], # within clinical
+    r_intA_slopeA  = R["int_acc",    "slope_acc"],  # within accel
+    r_resid        = unname(coef(m$modelStruct$corStruct, unconstrained = FALSE)[1]),
+    sd_int_clin    = sqrt(V["int_clin",   "int_clin"]),
+    sd_int_acc     = sqrt(V["int_acc",    "int_acc"]),
+    sd_slope_clin  = sqrt(V["slope_clin", "slope_clin"]),
+    sd_slope_acc   = sqrt(V["slope_acc",  "slope_acc"]),
+    logLik         = as.numeric(logLik(m)),
+    AIC            = AIC(m),
+    BIC            = BIC(m),
+    n_obs          = nobs(m),
+    n_participants = unname(m$dims$ngrps[1])
+  )
+  
+  # Wald-type 95% CIs for the cross-outcome random-effect correlations.
+  # intervals() can fail when the approximate Hessian is not positive definite
+  # (often a sign that a variance component is near zero); NAs are returned then.
+  if (get_ci) {
+    re_nm <- colnames(getVarCov(m))
+    pick <- function(ci, i, j) {
+      nm <- c(paste0("cor(", re_nm[i], ",", re_nm[j], ")"),
+              paste0("cor(", re_nm[j], ",", re_nm[i], ")"))
+      row <- intersect(nm, rownames(ci))
+      if (length(row) == 0) return(c(NA_real_, NA_real_))
+      unlist(ci[row[1], c("lower", "upper")])
+    }
+    ci <- tryCatch(intervals(m, which = "var-cov")$reStruct[[1]], error = function(e) NULL)
+    if (is.null(ci)) {
+      out[c("r_int_int_lo", "r_int_int_hi", "r_slope_slope_lo", "r_slope_slope_hi")] <- NA_real_
+    } else {
+      out[c("r_int_int_lo",     "r_int_int_hi")]     <- pick(ci, 1, 2)
+      out[c("r_slope_slope_lo", "r_slope_slope_hi")] <- pick(ci, 3, 4)
+    }
+  }
+  out
+}
+
+mv_results <- do.call(rbind, lapply(names(mv_models), function(type) {
+  do.call(rbind, lapply(names(mv_models[[type]]), function(nm) {
+    parts <- strsplit(nm, "__")[[1]]
+    cbind(type = type, clinical = parts[1], accel = parts[2],
+          extract_mv(mv_models[[type]][[nm]]))
+  }))
+}))
+rownames(mv_results) <- NULL
+
+# Quick looks
+mv_results[, c("type", "clinical", "accel", "r_int_int", "r_slope_slope",
+               "r_int_int_lo", "r_int_int_hi", "r_slope_slope_lo", "r_slope_slope_hi")]
+
+
 # Full output for any single model, e.g.
 # summary(mv_models$total[["promis_ul__use_ratio"]])
 # VarCorr(mv_models$within[["promis_ul__use_ratio"]])
 
 saveRDS(mv_models,  "mv_models.rds")
-# write.csv(mv_results, "mv_results.csv", row.names = FALSE)
+write.csv(mv_results, "mv_results.csv", row.names = FALSE)
+
+# Saving Analytic Sample Raw Data
+write.csv(Dat2, "analyticSample.csv")
 
 
 
