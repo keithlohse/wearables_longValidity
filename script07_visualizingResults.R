@@ -10,10 +10,11 @@
 # ==============================================================================
 # Part 0: DEPENDENCIES & VARIABLE DEFINITIONS ----
 # ==============================================================================
-library(tidyverse)
+library(tidyverse);
+library(patchwork)
 
 # Set the directory
-setwd("C:/Users/kelop/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
+setwd("C:/Users/lohse/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
 list.files()
 
 # Read in final analytic sample raw data (from Script 06)
@@ -27,7 +28,268 @@ MODELS <- readRDS("./mv_models.rds")
 CORS <- read.csv("./mv_results_boot.csv", header=TRUE, stringsAsFactors = TRUE)
 
 
-# Summary plot of Correlations ----
+# ------------------------------------------------------------------------------
+# 1. Empirical Spaghetti Plots of PROMIS and Magnitude ----
+# ------------------------------------------------------------------------------
+
+# importing CB friendly WashU Color Scheme
+source("C:/Users/lohse/Box/WUSTL/washu_theme.R")
+
+head(DATA)
+
+
+# select illustrative participants who show a big change
+DATA %>% 
+  group_by(participant_id) %>%
+  summarise(promis_change = last(promis_ul) - first(promis_ul),
+            mag_change = last(np_magnitude) - first(np_magnitude)) %>%
+  arrange(desc(promis_change)) %>%
+  print(n=180)
+
+# set color pallette
+okabe_ito <- c("#E69F00", "#56B4E9", "#009E73", "#F0E442",
+                "#0072B2", "#D55E00", "#CC79A7", "#000000")
+
+# Promis UL
+summary(DATA$dx)
+summary(DATA$participant_id)
+
+MEANS <- DATA %>% 
+  filter(dx=="Shoulder Pain") %>%
+  group_by(time_numeric) %>%
+  summarise(
+    promis_mean = mean(promis_ul, na.rm = TRUE),
+    mag_mean = mean(np_magnitude, na.rm = TRUE),
+    promis_se = sd(promis_ul, na.rm = TRUE) / sqrt(sum(!is.na(promis_ul))),
+    promis_ci = qt(0.975, df = sum(!is.na(promis_ul)) - 1) * promis_se,
+    mag_se = sd(np_magnitude, na.rm = TRUE) / sqrt(sum(!is.na(np_magnitude))),
+    mag_ci = qt(0.975, df = sum(!is.na(np_magnitude)) - 1) * mag_se,
+    .groups = "drop"
+  )
+
+Fig_A1 <- ggplot(data=DATA %>% filter(dx=="Shoulder Pain"), 
+       aes(x=time_numeric, y=promis_ul)) +
+  geom_line(aes(group=participant_id), color="grey40", alpha=0.5) +
+  geom_line(data=DATA %>% filter(participant_id=="W230"), color=okabe_ito[6], 
+            alpha=1, lwd=1) +
+  geom_line(data=DATA %>% filter(participant_id=="W443"), color=okabe_ito[5], 
+            alpha=1, lwd=1) +
+  #stat_smooth(method="lm", lwd=1.5, se=FALSE, color="black")+
+  geom_line(data=MEANS, aes(y=promis_mean), col="black", lwd=1.25) +
+  geom_errorbar(data=MEANS, 
+                aes(y=promis_mean,
+                    ymin=promis_mean-promis_ci,
+                    ymax=promis_mean+promis_ci), 
+                col="black", width=0.1) +
+  geom_point(data=MEANS, aes(y=promis_mean), col="black", shape=16, size=3)+
+  scale_fill_washu()+
+  scale_color_washu()+
+  scale_x_continuous(breaks=c(seq(0,2,1))) +
+  scale_y_continuous(limits=c(20, 70)) +
+  labs(
+    title    = "People with Shoulder Pain",
+    #subtitle = sprintf(
+    #  "MCID = %.2f m/s | SD = %.2f m/s | Baseline–Outcome r = %.2f | α = %.2f | %d simulations",
+    #  mcid, sd_gait, rho_bl, alpha_level, nsims
+    #),
+    x = "Time Point",
+    y = "PROMIS Upper Extremity"  ) + 
+  theme_washu_bw()+
+  theme(axis.text.y=element_text(size=12),
+        axis.text.x=element_text(size=12), 
+        legend.text=element_text(size=12),
+        legend.title=element_text(size=12, face="bold"),
+        axis.title=element_text(size=12, face="bold"),
+        plot.title=element_text(size=12, face="bold", hjust=0),
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(size=12, face="bold"),
+        legend.position = "none")
+
+getwd()
+
+ggsave("./fig_PROMISUL_dxSP_overTime.jpeg",
+       plot = Fig_A1,
+       scale = 1,
+       width = 4,
+       height = 3.5,
+       dpi = 300)
+
+
+
+# Affected Magnitude
+Fig_A2 <- ggplot(data=DATA %>% filter(dx=="Shoulder Pain"), 
+       aes(x=time_numeric, y=np_magnitude)) +
+  geom_line(aes(group=participant_id), color="grey40", alpha=0.5) +
+  geom_line(data=DATA %>% filter(participant_id=="W230"), color=okabe_ito[6], 
+            alpha=1, lwd=1) +
+  geom_line(data=DATA %>% filter(participant_id=="W443"), color=okabe_ito[5], 
+            alpha=1, lwd=1) +
+  #stat_smooth(method="lm", lwd=1.5, se=FALSE, color="black")+
+  geom_line(data=MEANS, aes(y=mag_mean), col="black", lwd=1.25) +
+  geom_errorbar(data=MEANS, 
+                aes(y=mag_mean,
+                    ymin=mag_mean-mag_ci,
+                    ymax=mag_mean+mag_ci), 
+                col="black", width=0.1) +
+  geom_point(data=MEANS, aes(y=mag_mean), col="black", shape=16, size=3)+
+  scale_fill_washu()+
+  scale_color_washu()+
+  scale_x_continuous(breaks=c(seq(0,2,1))) +
+  #scale_y_continuous(limits=c(20, 70)) +
+  labs(
+    title    = "People with Shoulder Pain",
+    #subtitle = sprintf(
+    #  "MCID = %.2f m/s | SD = %.2f m/s | Baseline–Outcome r = %.2f | α = %.2f | %d simulations",
+    #  mcid, sd_gait, rho_bl, alpha_level, nsims
+    #),
+    x = "Time Point",
+    y = "Aff. Magnitude"  ) + 
+  scale_color_washu()+
+  theme_washu_bw()+
+  theme(axis.text.y=element_text(size=12),
+        axis.text.x=element_text(size=12), 
+        legend.text=element_text(size=12),
+        legend.title=element_text(size=12, face="bold"),
+        axis.title=element_text(size=12, face="bold"),
+        plot.title=element_text(size=12, face="bold", hjust=0),
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(size=12, face="bold"),
+        legend.position = "none")
+
+getwd()
+
+ggsave("./fig_affMag_dxSP_overTime.jpeg",
+       plot = Fig_A2,
+       scale = 1,
+       width = 4,
+       height = 3.5,
+       dpi = 300)
+
+
+Fig_A1 | Fig_A2
+
+
+
+
+# ------------------------------------------------------------------------------
+# 2. Model-Based Slope Slope Correlations PROMIS and Magnitude ----
+# ------------------------------------------------------------------------------
+library(ggpubr) # for easy calculation and insertion of r/p-values in plot
+
+# 1. np_magnitude  vs. promis 
+
+# m_06_total is the overall PROMIS to NP_Magnitude model (includes controls)
+MODELS$total$promis_ul__np_magnitude
+TOTAL <- nlme::ranef(MODELS$total$promis_ul__np_magnitude) %>%
+  rownames_to_column() %>%
+  rename(participant_id =rowname) %>%
+  data.frame()
+
+TOTAL <- merge(x=TOTAL,
+      y=DATA %>% select(participant_id, dx) %>% group_by(participant_id) %>% slice(1), 
+      by="participant_id")    
+
+# m_06_within is the within group PROMS to NP_Magnitude Model (excludes controls)
+MODELS$within$promis_ul__np_magnitude
+nlme::ranef(MODELS$within$promis_ul__np_magnitude)
+
+WITHIN <- nlme::ranef(MODELS$within$promis_ul__np_magnitude) %>%
+  rownames_to_column() %>%
+  rename(participant_id =rowname) %>%
+  data.frame()
+
+WITHIN <- merge(x=WITHIN,
+               y=DATA %>% select(participant_id, dx) %>% group_by(participant_id) %>% slice(1), 
+               by="participant_id") 
+
+
+# Slope - Slope TOTAL correlations
+FigB <- ggplot(data=TOTAL %>%
+         mutate(dx = fct_recode(dx, # renaming long variables for plotting, applies to plot only
+                                "Fracture - Distal" = "Fracture, Distal Radius",
+                                "Fracture - Proximal" = "Fracture, Clavicle or Proximal Humerus")), 
+       aes(x=outcomepromis_ul.time_numeric, y=outcomenp_magnitude.time_numeric)) +
+  geom_point(aes(col=dx, shape=dx), alpha=0.5, size=2.5) +
+  stat_smooth(method="lm", se=TRUE, col="black", lty=2)+
+  annotate("text", x = 0.5, y = -0.5, label = "r=0.71,\n95%CI=[0.41, 0.97]")+
+  #stat_cor(method = "pearson", label.x = 0, label.y = -0.5)+
+  scale_color_washu()+
+  scale_fill_washu()+
+  scale_shape_manual(values=c(16, 17, 15, 3, 7, 8, 1))+
+  scale_x_continuous(limits=c(-1,+1))+
+  scale_y_continuous(limits=c(-1,+1))+
+  labs(
+    title    = "Total Variance (Controls Included)",
+    y = "PROMIS Upper Extremity Slope",
+    x = "Aff. Magnitude Slope"
+  ) + theme_washu_bw()+
+  theme(axis.text.y=element_text(size=12),
+        axis.text.x=element_text(size=12, angle=45, hjust=1), 
+        legend.text=element_text(size=10),
+        legend.title=element_text(size=10, face="bold"),
+        axis.title=element_text(size=12, face="bold"),
+        plot.title=element_text(size=12, face="bold", hjust=0),
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(size=12, face="bold"),
+        legend.position = "right")
+
+
+ggsave("./figScatter_PROMIS_v_Magnitude_slopesTOTAL.jpeg",
+       plot = FigB,
+       scale = 1,
+       width = 7,
+       height = 5,
+       dpi = 300)
+
+
+
+
+# Slope - Slope WITHIN correlations
+FigC <- ggplot(data=WITHIN %>%
+                 mutate(dx = fct_recode(dx, # renaming long variables for plotting, applies to plot only
+                                        "Fracture - Distal" = "Fracture, Distal Radius",
+                                        "Fracture - Proximal" = "Fracture, Clavicle or Proximal Humerus")), 
+               aes(x=outcomepromis_ul.time_numeric, y=outcomenp_magnitude.time_numeric)) +
+  geom_point(aes(col=dx, shape=dx), alpha=0.5, size=2.5) +
+  stat_smooth(method="lm", se=TRUE, col="black", lty=2)+
+  annotate("text", x = 0.5, y = -0.5, label = "r=0.45,\n95%CI=[-0.05, 0.91]")+
+  #stat_cor(method = "pearson", label.x = 0, label.y = -0.5)+
+  scale_color_washu()+
+  scale_fill_washu()+
+  scale_shape_manual(values=c(16, 17, 15, 3, 7, 8, 1))+
+  scale_x_continuous(limits=c(-1,+1))+
+  scale_y_continuous(limits=c(-1,+1))+
+  labs(
+    title    = "Within Group Variance (Controls Excluded)",
+    y = "PROMIS Upper Extremity Slope",
+    x = "Aff. Magnitude Slope"
+  ) + theme_washu_bw()+
+  theme(axis.text.y=element_text(size=12),
+        axis.text.x=element_text(size=12, angle=45, hjust=1), 
+        legend.text=element_text(size=10),
+        legend.title=element_text(size=10, face="bold"),
+        axis.title=element_text(size=12, face="bold"),
+        plot.title=element_text(size=12, face="bold", hjust=0),
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(size=12, face="bold"),
+        legend.position = "right")
+
+
+ggsave("./figScatter_PROMIS_v_Magnitude_slopesWITHIN.jpeg",
+       plot = FigB,
+       scale = 1,
+       width = 7,
+       height = 5,
+       dpi = 300)
+
+
+(Fig_A1 | Fig_A2) / (FigB | FigC)
+
+
+
+# ------------------------------------------------------------------------------
+# 3. Summary plot of Correlations ----
+# ------------------------------------------------------------------------------
 head(CORS)
 
 CORS <- CORS %>% 
@@ -56,8 +318,7 @@ CORS <- CORS %>%
 
 summary(CORS$clinical)
 
-okabe_ito <- c("#E69F00", "#56B4E9", "#009E73", "#F0E442",
-               "#0072B2", "#D55E00", "#CC79A7", "#000000")
+
 
 # PROMIS UL Correlations ----
 ggplot(data=CORS %>% filter(clinical=="promis_ul"), 
@@ -75,8 +336,8 @@ ggplot(data=CORS %>% filter(clinical=="promis_ul"),
                 position = position_dodge(width=-0.75)) +
   geom_point(aes(fill=type), shape=21, size=2,
              position=position_dodge(width=-0.75))+
-  scale_color_manual(values = okabe_ito) + 
-  scale_fill_manual(values = okabe_ito) + 
+  scale_color_washu() + 
+  scale_fill_washu() + 
   scale_x_discrete(limits=rev)+
   coord_cartesian(ylim = c(-0.25, 1)) +  
   labs(
@@ -119,8 +380,8 @@ ggplot(data=CORS %>% filter(clinical=="promis_ul"),
                 position = position_dodge(width=-0.75)) +
   geom_point(aes(fill=type), shape=21, size=2,
              position=position_dodge(width=-0.75))+
-  scale_color_manual(values = okabe_ito) + 
-  scale_fill_manual(values = okabe_ito) + 
+  scale_color_washu() + 
+  scale_fill_washu() + 
   scale_x_discrete(limits=rev)+
   coord_cartesian(ylim = c(-0.25, 1)) +  
   labs(
@@ -164,8 +425,8 @@ ggplot(data=CORS %>% filter(clinical=="acs_globalscore"),
                 position = position_dodge(width=-0.75)) +
   geom_point(aes(fill=type), shape=21, size=2,
              position=position_dodge(width=-0.75))+
-  scale_color_manual(values = okabe_ito) + 
-  scale_fill_manual(values = okabe_ito) + 
+  scale_color_washu() + 
+  scale_fill_washu() + 
   scale_x_discrete(limits=rev)+
   coord_cartesian(ylim = c(-0.25, 1)) +  
   labs(
@@ -208,8 +469,8 @@ ggplot(data=CORS %>% filter(clinical=="acs_globalscore"),
                 position = position_dodge(width=-0.75)) +
   geom_point(aes(fill=type), shape=21, size=2,
              position=position_dodge(width=-0.75))+
-  scale_color_manual(values = okabe_ito) + 
-  scale_fill_manual(values = okabe_ito) + 
+  scale_color_washu() + 
+  scale_fill_washu() + 
   scale_x_discrete(limits=rev)+
   coord_cartesian(ylim = c(-0.25, 1)) +  
   labs(
