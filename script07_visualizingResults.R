@@ -14,7 +14,7 @@ library(tidyverse);
 library(patchwork)
 
 # Set the directory
-setwd("C:/Users/lohse/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
+setwd("C:/Users/kelop/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
 list.files()
 
 # Read in final analytic sample raw data (from Script 06)
@@ -33,7 +33,7 @@ CORS <- read.csv("./mv_results_boot.csv", header=TRUE, stringsAsFactors = TRUE)
 # ------------------------------------------------------------------------------
 
 # importing CB friendly WashU Color Scheme
-source("C:/Users/lohse/Box/WUSTL/washu_theme.R")
+source("C:/Users/kelop/Box/WUSTL/washu_theme.R")
 
 head(DATA)
 
@@ -174,7 +174,7 @@ Fig_A1 | Fig_A2
 # ------------------------------------------------------------------------------
 # 2. Model-Based Slope Slope Correlations PROMIS and Magnitude ----
 # ------------------------------------------------------------------------------
-library(ggpubr) # for easy calculation and insertion of r/p-values in plot
+#library(ggpubr) # for easy calculation and insertion of r/p-values in plot
 
 # 1. np_magnitude  vs. promis 
 
@@ -204,6 +204,11 @@ WITHIN <- merge(x=WITHIN,
 
 
 # Slope - Slope TOTAL correlations
+head(CORS)
+
+d <- CORS %>% 
+  filter(type=="total" & clinical=="promis_ul" & accel=="np_magnitude")
+
 FigB <- ggplot(data=TOTAL %>%
          mutate(dx = fct_recode(dx, # renaming long variables for plotting, applies to plot only
                                 "Fracture - Distal" = "Fracture, Distal Radius",
@@ -211,8 +216,11 @@ FigB <- ggplot(data=TOTAL %>%
        aes(x=outcomepromis_ul.time_numeric, y=outcomenp_magnitude.time_numeric)) +
   geom_point(aes(col=dx, shape=dx), alpha=0.5, size=2.5) +
   stat_smooth(method="lm", se=TRUE, col="black", lty=2)+
-  annotate("text", x = 0.5, y = -0.5, label = "r=0.71,\n95%CI=[0.41, 0.97]")+
-  #stat_cor(method = "pearson", label.x = 0, label.y = -0.5)+
+  annotate("text", x = 0.5, y = -0.5, 
+           label = paste("r=", round(d$r_slope_slope, 2), 
+                         ",\n95%CI=[",
+                         round(d$r_slope_slope_boot_lo, 2), ",", 
+                         round(d$r_slope_slope_boot_hi,2), "]", sep=""))+
   scale_color_washu()+
   scale_fill_washu()+
   scale_shape_manual(values=c(16, 17, 15, 3, 7, 8, 1))+
@@ -245,6 +253,10 @@ ggsave("./figScatter_PROMIS_v_Magnitude_slopesTOTAL.jpeg",
 
 
 # Slope - Slope WITHIN correlations
+
+d <- CORS %>% 
+  filter(type=="within" & clinical=="promis_ul" & accel=="np_magnitude")
+
 FigC <- ggplot(data=WITHIN %>%
                  mutate(dx = fct_recode(dx, # renaming long variables for plotting, applies to plot only
                                         "Fracture - Distal" = "Fracture, Distal Radius",
@@ -252,8 +264,11 @@ FigC <- ggplot(data=WITHIN %>%
                aes(x=outcomepromis_ul.time_numeric, y=outcomenp_magnitude.time_numeric)) +
   geom_point(aes(col=dx, shape=dx), alpha=0.5, size=2.5) +
   stat_smooth(method="lm", se=TRUE, col="black", lty=2)+
-  annotate("text", x = 0.5, y = -0.5, label = "r=0.45,\n95%CI=[-0.05, 0.91]")+
-  #stat_cor(method = "pearson", label.x = 0, label.y = -0.5)+
+  annotate("text", x = 0.5, y = -0.5, 
+           label = paste("r=", round(d$r_slope_slope, 2), 
+                         ",\n95%CI=[",
+                         round(d$r_slope_slope_boot_lo, 2), ",", 
+                         round(d$r_slope_slope_boot_hi,2), "]", sep=""))+
   scale_color_washu()+
   scale_fill_washu()+
   scale_shape_manual(values=c(16, 17, 15, 3, 7, 8, 1))+

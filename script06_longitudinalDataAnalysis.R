@@ -24,7 +24,7 @@ library(lmerTest)
 library(tidyverse)
 
 # Set the directory
-setwd("C:/Users/lohse/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
+setwd("C:/Users/kelop/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
 list.files()
 
 # load the 5th file from the Wearables Data Analysis pipeline (i.e, "data_allCleanCombined_DATE.csv")
@@ -1965,7 +1965,7 @@ summarise_boot <- function(draws) {
 # B = 1000 is a sensible final number. Try B = 50 first to check timing:
 # runtime is roughly B x (seconds per fit) x 72 / number of workers.
 # -----------------------------------------------------------------------------
-B_boot <- 1000
+B_boot <- 2000
 
 boot_draws <- lapply(mv_models, function(model_list) {
   lapply(model_list, boot_mv, B = B_boot)
