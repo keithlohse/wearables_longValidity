@@ -1,6 +1,6 @@
 # Title: Longitudinal Data Analysis for Lang R37
 # Author: Keith Lohse, PhD PStat
-# Date: 2026-12-08
+# Date: 2026-12-014
 
 # ---- Overview ----
 # This scripts load the raw data, the results of all multivariate mixed models,
@@ -14,7 +14,7 @@ library(tidyverse);
 library(patchwork)
 
 # Set the directory
-setwd("C:/Users/kelop/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
+setwd("C:/Users/lohse/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
 list.files()
 
 # Read in final analytic sample raw data (from Script 06)
@@ -33,7 +33,7 @@ CORS <- read.csv("./mv_results_boot.csv", header=TRUE, stringsAsFactors = TRUE)
 # ------------------------------------------------------------------------------
 
 # importing CB friendly WashU Color Scheme
-source("C:/Users/kelop/Box/WUSTL/washu_theme.R")
+source("C:/Users/lohse/Box/WUSTL/washu_theme.R")
 
 head(DATA)
 
@@ -269,9 +269,9 @@ FigC <- ggplot(data=WITHIN %>%
                          ",\n95%CI=[",
                          round(d$r_slope_slope_boot_lo, 2), ",", 
                          round(d$r_slope_slope_boot_hi,2), "]", sep=""))+
-  scale_color_washu()+
-  scale_fill_washu()+
-  scale_shape_manual(values=c(16, 17, 15, 3, 7, 8, 1))+
+  scale_color_washu(values = -2) + 
+  scale_color_washu(values = -2) +     
+  scale_shape_manual(values=c(16, 15, 3, 7, 8, 1))+
   scale_x_continuous(limits=c(-1,+1))+
   scale_y_continuous(limits=c(-1,+1))+
   labs(
@@ -298,8 +298,32 @@ ggsave("./figScatter_PROMIS_v_Magnitude_slopesWITHIN.jpeg",
        dpi = 300)
 
 
-(Fig_A1 | Fig_A2) / (FigB | FigC)
+# 1. Top row, with a spacer between A1 and A2
+top_row <- (Fig_A1 | plot_spacer() | Fig_A2) +
+  plot_layout(widths = c(1, 0.15, 1),   # spacer is 15% as wide as a panel
+              tag_level = "new")        # tag this row as its own level (A1, A2)
 
+# 2. Bottom row: keep FigB's legend and remove FigC's
+bottom_row <- (FigB + 
+                 guides(col = guide_legend(nrow = 2),
+                        shape = guide_legend(nrow = 2))) |
+  (FigC + guides(col = "none", shape = "none"))
+
+# 3. Put it together: one legend at the bottom, bold panel tags
+top_row <- (Fig_A1 + labs(tag = "A")) | plot_spacer() | Fig_A2
+top_row <- top_row + plot_layout(widths = c(1, 0.15, 1))
+
+bottom_row <- (FigB + labs(tag = "B") +
+                 guides(col = guide_legend(nrow = 2),
+                        shape = guide_legend(nrow = 2))) |
+  (FigC + labs(tag = "C") + guides(col = "none", shape = "none"))
+
+final_fig <- (top_row / bottom_row) +
+  plot_layout(guides = "collect") &
+  theme(legend.position = "bottom",
+        plot.tag = element_text(face = "bold", size = 14))
+
+ggsave("Figure1_combined.svg", final_fig, width = 9, height = 8)
 
 
 # ------------------------------------------------------------------------------
@@ -336,7 +360,7 @@ summary(CORS$clinical)
 
 
 # PROMIS UL Correlations ----
-ggplot(data=CORS %>% filter(clinical=="promis_ul"), 
+PROMIS_slopes <- ggplot(data=CORS %>% filter(clinical=="promis_ul"), 
        aes(x=accel, y=r_slope_slope)) +
   annotate("rect", 
            xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
@@ -372,15 +396,17 @@ ggplot(data=CORS %>% filter(clinical=="promis_ul"),
         strip.text = element_text(size=12, face="bold"),
         legend.position = "bottom")
 
+PROMIS_slopes
+
 ggsave("./fig_correlations_PROMISUL_slopes.jpeg",
-       plot = last_plot(),
+       plot = PROMIS_slopes,
        scale = 1,
        width = 6,
        height = 4.5,
        dpi = 300)
 
 
-ggplot(data=CORS %>% filter(clinical=="promis_ul"), 
+PROMIS_ints <- ggplot(data=CORS %>% filter(clinical=="promis_ul"), 
        aes(x=accel, y=r_int_int)) +
   annotate("rect", 
            xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
@@ -416,16 +442,33 @@ ggplot(data=CORS %>% filter(clinical=="promis_ul"),
         strip.text = element_text(size=12, face="bold"),
         legend.position = "bottom")
 
+PROMIS_ints
+
 ggsave("./fig_correlations_PROMISUL_intercepts.jpeg",
-            plot = last_plot(),
+            plot = PROMIS_ints,
             scale = 1,
             width = 6,
             height = 4.5,
             dpi = 300)
 
 
+
+
+PROMIS <- (PROMIS_ints | PROMIS_slopes) +
+  plot_layout(guides = "collect") +
+  plot_annotation(tag_levels = c("A")) &
+  theme(legend.position = "bottom",
+        plot.tag = element_text(face = "bold", size = 14))
+
+ggsave("PROMIS_combined.svg", PROMIS, width = 9, height = 4.5)
+
+
+
+
+
+
 # ACS Global Correlations ----
-ggplot(data=CORS %>% filter(clinical=="acs_globalscore"), 
+ACS_slopes <- ggplot(data=CORS %>% filter(clinical=="acs_globalscore"), 
        aes(x=accel, y=r_slope_slope)) +
   annotate("rect", 
            xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
@@ -462,14 +505,14 @@ ggplot(data=CORS %>% filter(clinical=="acs_globalscore"),
         legend.position = "bottom")
 
 ggsave("./fig_correlations_ACS_slopes.jpeg",
-       plot = last_plot(),
+       plot = ACS_slopes,
        scale = 1,
        width = 6,
        height = 4.5,
        dpi = 300)
 
 
-ggplot(data=CORS %>% filter(clinical=="acs_globalscore"), 
+ACS_ints <- ggplot(data=CORS %>% filter(clinical=="acs_globalscore"), 
        aes(x=accel, y=r_int_int)) +
   annotate("rect", 
            xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
@@ -506,8 +549,370 @@ ggplot(data=CORS %>% filter(clinical=="acs_globalscore"),
         legend.position = "bottom")
 
 ggsave("./fig_correlations_ACS_intercepts.jpeg",
-       plot = last_plot(),
+       plot = ACS_ints,
        scale = 1,
        width = 6,
        height = 4.5,
        dpi = 300)
+
+ACS <- (ACS_ints | ACS_slopes) +
+  plot_layout(guides = "collect") +
+  plot_annotation(tag_levels = c("A")) &
+  theme(legend.position = "bottom",
+        plot.tag = element_text(face = "bold", size = 14))
+
+ggsave("ACS_combined.svg", ACS, width = 9, height = 4.5)
+
+
+
+
+
+
+
+
+
+
+# DASH Correlations ----
+summary(CORS$clinical)
+DASH_slopes <- ggplot(data=CORS %>% filter(clinical=="dash_dissym"), 
+                     aes(x=accel, y=r_slope_slope)) +
+  annotate("rect", 
+           xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
+           fill = "grey80", alpha = 0.4) +
+  geom_hline(yintercept = c(-1, -0.5, 0, 0.5, 1.0), 
+             lty=c(1, 2, 2, 2, 1), 
+             col=c("black", "grey40", "black", "grey40", "black"))+
+  geom_errorbar(aes(col=type, 
+                    ymin=r_slope_slope_boot_lo, 
+                    ymax=r_slope_slope_boot_hi), 
+                width=0.3,
+                position = position_dodge(width=-0.75)) +
+  geom_point(aes(fill=type), shape=21, size=2,
+             position=position_dodge(width=-0.75))+
+  scale_color_washu() + 
+  scale_fill_washu() + 
+  scale_x_discrete(limits=rev)+
+  coord_cartesian(ylim = c(-0.25, 1)) +  
+  labs(
+    title    = "DASH Slopes",
+    x = NULL,
+    y = "Correlation (r)",
+    color="Model",
+    fill="Model") + 
+  theme_bw()+ coord_flip()+
+  theme(axis.text.y=element_text(size=12),
+        axis.text.x=element_text(size=12, angle=45, hjust=1), 
+        legend.text=element_text(size=12),
+        legend.title=element_text(size=12, face="bold"),
+        axis.title=element_text(size=12, face="bold"),
+        plot.title=element_text(size=12, face="bold", hjust=0),
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(size=12, face="bold"),
+        legend.position = "bottom")
+
+ggsave("./fig_correlations_DASH_slopes.jpeg",
+       plot = DASH_slopes,
+       scale = 1,
+       width = 6,
+       height = 4.5,
+       dpi = 300)
+
+
+DASH_ints <- ggplot(data=CORS %>% filter(clinical=="dash_dissym"), 
+                   aes(x=accel, y=r_int_int)) +
+  annotate("rect", 
+           xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
+           fill = "grey80", alpha = 0.4) +
+  geom_hline(yintercept = c(-1, -0.5, 0, 0.5, 1.0), 
+             lty=c(1, 2, 2, 2, 1), 
+             col=c("black", "grey40", "black", "grey40", "black"))+
+  geom_errorbar(aes(col=type, 
+                    ymin=r_int_int_boot_lo, 
+                    ymax=r_int_int_boot_hi), 
+                width=0.3,
+                position = position_dodge(width=-0.75)) +
+  geom_point(aes(fill=type), shape=21, size=2,
+             position=position_dodge(width=-0.75))+
+  scale_color_washu() + 
+  scale_fill_washu() + 
+  scale_x_discrete(limits=rev)+
+  coord_cartesian(ylim = c(-0.25, 1)) +  
+  labs(
+    title    = "DASH Intercepts",
+    x = NULL,
+    y = "Correlation (r)",
+    color="Model",
+    fill="Model") + 
+  theme_bw()+ coord_flip()+
+  theme(axis.text.y=element_text(size=12),
+        axis.text.x=element_text(size=12, angle=45, hjust=1), 
+        legend.text=element_text(size=12),
+        legend.title=element_text(size=12, face="bold"),
+        axis.title=element_text(size=12, face="bold"),
+        plot.title=element_text(size=12, face="bold", hjust=0),
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(size=12, face="bold"),
+        legend.position = "bottom")
+
+ggsave("./fig_correlations_DASH_intercepts.jpeg",
+       plot = ACS_ints,
+       scale = 1,
+       width = 6,
+       height = 4.5,
+       dpi = 300)
+
+DASH <- (DASH_ints | DASH_slopes) +
+  plot_layout(guides = "collect") +
+  plot_annotation(tag_levels = c("A")) &
+  theme(legend.position = "bottom",
+        plot.tag = element_text(face = "bold", size = 14))
+
+ggsave("DASH_combined.svg", DASH, width = 9, height = 4.5)
+
+
+
+
+# MAL AOU Correlations ----
+summary(CORS$clinical)
+MAL_slopes <- ggplot(data=CORS %>% filter(clinical=="mal_aou"), 
+                      aes(x=accel, y=r_slope_slope)) +
+  annotate("rect", 
+           xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
+           fill = "grey80", alpha = 0.4) +
+  geom_hline(yintercept = c(-1, -0.5, 0, 0.5, 1.0), 
+             lty=c(1, 2, 2, 2, 1), 
+             col=c("black", "grey40", "black", "grey40", "black"))+
+  geom_errorbar(aes(col=type, 
+                    ymin=r_slope_slope_boot_lo, 
+                    ymax=r_slope_slope_boot_hi), 
+                width=0.3,
+                position = position_dodge(width=-0.75)) +
+  geom_point(aes(fill=type), shape=21, size=2,
+             position=position_dodge(width=-0.75))+
+  scale_color_washu() + 
+  scale_fill_washu() + 
+  scale_x_discrete(limits=rev)+
+  coord_cartesian(ylim = c(-0.25, 1)) +  
+  labs(
+    title    = "MAL-AOU Slopes",
+    x = NULL,
+    y = "Correlation (r)",
+    color="Model",
+    fill="Model") + 
+  theme_bw()+ coord_flip()+
+  theme(axis.text.y=element_text(size=12),
+        axis.text.x=element_text(size=12, angle=45, hjust=1), 
+        legend.text=element_text(size=12),
+        legend.title=element_text(size=12, face="bold"),
+        axis.title=element_text(size=12, face="bold"),
+        plot.title=element_text(size=12, face="bold", hjust=0),
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(size=12, face="bold"),
+        legend.position = "bottom")
+
+ggsave("./fig_correlations_MAL_slopes.jpeg",
+       plot = MAL_slopes,
+       scale = 1,
+       width = 6,
+       height = 4.5,
+       dpi = 300)
+
+
+MAL_ints <- ggplot(data=CORS %>% filter(clinical=="mal_aou"), 
+                    aes(x=accel, y=r_int_int)) +
+  annotate("rect", 
+           xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
+           fill = "grey80", alpha = 0.4) +
+  geom_hline(yintercept = c(-1, -0.5, 0, 0.5, 1.0), 
+             lty=c(1, 2, 2, 2, 1), 
+             col=c("black", "grey40", "black", "grey40", "black"))+
+  geom_errorbar(aes(col=type, 
+                    ymin=r_int_int_boot_lo, 
+                    ymax=r_int_int_boot_hi), 
+                width=0.3,
+                position = position_dodge(width=-0.75)) +
+  geom_point(aes(fill=type), shape=21, size=2,
+             position=position_dodge(width=-0.75))+
+  scale_color_washu() + 
+  scale_fill_washu() + 
+  scale_x_discrete(limits=rev)+
+  coord_cartesian(ylim = c(-0.25, 1)) +  
+  labs(
+    title    = "MAL-AOU Intercepts",
+    x = NULL,
+    y = "Correlation (r)",
+    color="Model",
+    fill="Model") + 
+  theme_bw()+ coord_flip()+
+  theme(axis.text.y=element_text(size=12),
+        axis.text.x=element_text(size=12, angle=45, hjust=1), 
+        legend.text=element_text(size=12),
+        legend.title=element_text(size=12, face="bold"),
+        axis.title=element_text(size=12, face="bold"),
+        plot.title=element_text(size=12, face="bold", hjust=0),
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(size=12, face="bold"),
+        legend.position = "bottom")
+
+ggsave("./fig_correlations_MAL_intercepts.jpeg",
+       plot = MAL_ints,
+       scale = 1,
+       width = 6,
+       height = 4.5,
+       dpi = 300)
+
+MAL <- (MAL_ints | MAL_slopes) +
+  plot_layout(guides = "collect") +
+  plot_annotation(tag_levels = c("A")) &
+  theme(legend.position = "bottom",
+        plot.tag = element_text(face = "bold", size = 14))
+
+ggsave("MAL_combined.svg", MAL, width = 9, height = 4.5)
+
+
+
+
+
+################################################################################
+# Saving Each Model as it's Own .txt File --------------------------------------
+# For ease of reading, we will next export each item from our list of  MODELS
+# saving the multivariate mixed effect model output, the ANOVA table, and 
+# post-hoc tests comparing groups at each time point (for the WITHIN models where
+# all clinical dx groups were included, but controls were not)
+
+
+# First, let's look at the structure of our list:
+str(MODELS)
+MODELS$total # all "TOTAL" models
+MODELS$total$promis_ul__np_magnitude # pull out a specific model 
+
+# we can use summary()
+summary(MODELS$within$promis_ul__np_magnitude)
+# and anova() to get summary tables
+anova(MODELS$within$promis_ul__np_magnitude)
+
+
+# =============================================================================
+# Write one results file per model:  results_<CLINICAL>_<ACCEL>_<TOTAL|WITHIN>.txt
+#
+# Each file contains:
+#   1. The model summary
+#   2. Type III-style tests (WITHIN models) or estimated means/slopes (TOTAL)
+#   3. Post hoc tests: dx groups compared at each time point (WITHIN models)
+#
+# No correction for multiple comparisons is applied.
+#
+# If the script stops with an error part-way through, run  sink()  in the
+# console to send output back to the screen.
+# =============================================================================
+
+library(nlme)
+library(emmeans)
+
+exists("MODELS") # confirm that the mv results are in the enviroment as MODELS
+# MODELS <- readRDS("./mv_models.rds") # if not, uncomment this line and read it in
+dir.create("./model_results", showWarnings = FALSE) # making a new subfolder to 
+# save all outs outputs (one for every CLINICAL - ACCEL variable pair)
+options(width = 120)   # wider lines so tables don't wrap in the text files
+
+# Print a clearly visible heading in the text file
+heading <- function(text) {
+  cat("\n\n", strrep("=", 80), "\n", text, "\n", strrep("=", 80), "\n\n", sep = "")
+}
+
+
+for (type in c("total", "within")) {
+  for (pair in names(MODELS[[type]])) {
+    
+    # ---- Step 1: pull out the model and the data it was fit to ---------------
+    m    <- MODELS[[type]][[pair]]
+    d    <- m$data                            # lme keeps a copy of its data
+    clin <- strsplit(pair, "__")[[1]][1]      # e.g. "promis_ul"
+    acc  <- strsplit(pair, "__")[[1]][2]      # e.g. "use_ratio"
+    
+    
+    # ---- Step 2: start sending printed output to a text file ----------------
+    file_name <- paste0("./model_results/results_", clin, "_", acc, "_", toupper(type), ".txt")
+    sink(file_name)
+    
+    cat("Clinical outcome:", clin, "\n")
+    cat("Accel outcome:   ", acc, "\n")
+    cat("Model type:      ", toupper(type), "\n")
+    cat("Both outcomes are z-scored, so estimates are in SD units.\n")
+    
+    
+    # ---- Step 3: model summary ----------------------------------------------
+    heading("1. MODEL SUMMARY")
+    print(summary(m))
+    
+    
+    if (type == "within") {
+      
+      # ---- Step 4: set up emmeans -------------------------------------------
+      # The model's dx variable is 'odx', which combines outcome and dx
+      # (e.g. "promis_ul.Stroke"). add_grouping() tells emmeans which outcome
+      # each odx level belongs to, so dx groups are only ever compared
+      # within the same outcome.
+      # (suppressWarnings hides a harmless warning that 'outcome' is not a
+      #  fixed effect in the model.)
+      outcome_of_odx <- d$outcome[match(levels(d$odx), d$odx)]
+      
+      grid <- suppressWarnings(
+        ref_grid(m, at = list(time_numeric = c(0, 1, 2)), data = d, nesting = NULL))
+      grid <- add_grouping(grid, "outcome", "odx", outcome_of_odx)
+      
+      slopes <- suppressWarnings(
+        emtrends(m, ~ odx, var = "time_numeric", data = d, nesting = NULL))
+      slopes <- add_grouping(slopes, "outcome", "odx", outcome_of_odx)
+      
+      means      <- emmeans(grid, ~ odx | outcome * time_numeric)  # group means at T0/T1/T2
+      dx_pairs   <- pairs(means, adjust = "none")                   # every pair of dx groups
+      dx_omnibus <- test(dx_pairs, joint = TRUE,                    # do ANY dx groups differ?
+                         by = c("outcome", "time_numeric"))
+      
+      
+      # ---- Step 5: Type III-style tests, for each outcome -------------------
+      heading("2. TYPE III-STYLE TESTS (separately for each outcome)")
+      
+      cat("dx: do the dx groups differ at T0?\n\n")
+      print(dx_omnibus[dx_omnibus$time_numeric == 0, ])
+      
+      cat("\ntime: is the average slope across dx groups different from 0?\n\n")
+      print(test(emmeans(slopes, ~ outcome)))
+      
+      cat("\ndx x time: do the slopes differ between dx groups?\n\n")
+      print(test(pairs(emmeans(slopes, ~ odx | outcome)), joint = TRUE, by = "outcome"))
+      
+      
+      # ---- Step 6: post hoc tests -------------------------------------------
+      heading("3. POST HOC: DX GROUPS COMPARED AT EACH TIME POINT")
+      
+      cat("Estimated means for each dx group\n\n")
+      print(means)
+      
+      cat("\nOverall test: do any dx groups differ at this time point?\n\n")
+      print(dx_omnibus)
+      
+      cat("\nPairwise dx comparisons (no adjustment for multiple comparisons)\n\n")
+      print(summary(dx_pairs, infer = TRUE))
+      
+    } else {
+      
+      # ---- Steps 4-6 for TOTAL models ---------------------------------------
+      # TOTAL models have no dx term, so dx groups cannot be compared.
+      heading("2. ESTIMATED MEANS AND SLOPES (no dx in this model)")
+      
+      cat("Estimated mean of each outcome at T0/T1/T2\n\n")
+      print(emmeans(m, ~ outcome | time_numeric, at = list(time_numeric = c(0, 1, 2)),
+                    data = d, nesting = NULL))
+      
+      cat("\nSlope (change per visit) for each outcome\n\n")
+      print(test(emtrends(m, ~ outcome, var = "time_numeric", data = d, nesting = NULL)))
+    }
+    
+    
+    # ---- Step 7: stop writing to the file and move to the next model -------
+    sink()
+    message("Wrote ", file_name)
+  }
+}
