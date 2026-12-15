@@ -20,12 +20,20 @@ list.files()
 # Read in final analytic sample raw data (from Script 06)
 DATA <- read.csv("./analyticSample.csv", header=TRUE, stringsAsFactors = TRUE)
 
+# Reorder Dx labels for plots
+DATA$dx <- factor(DATA$dx, levels = c("Control", "Stroke", "Multiple Sclerosis",
+                                      "Breast Cancer", "Fracture, Distal Radius", 
+                                      "Fracture, Clavicle or Proximal Humerus", 
+                                      "Shoulder Pain", "Spinal Cord Injury"))
+
+
 # Read in all multivariate model results (from script 06)
 MODELS <- readRDS("./mv_models.rds")
 
 
 # Read in correlations and boot CIs from mixed models (from script 06)
 CORS <- read.csv("./mv_results_boot.csv", header=TRUE, stringsAsFactors = TRUE)
+
 
 
 # ------------------------------------------------------------------------------
@@ -105,7 +113,7 @@ Fig_A1 <- ggplot(data=DATA %>% filter(dx=="Shoulder Pain"),
         strip.text = element_text(size=12, face="bold"),
         legend.position = "none")
 
-getwd()
+Fig_A1
 
 ggsave("./fig_PROMISUL_dxSP_overTime.jpeg",
        plot = Fig_A1,
@@ -156,7 +164,7 @@ Fig_A2 <- ggplot(data=DATA %>% filter(dx=="Shoulder Pain"),
         strip.text = element_text(size=12, face="bold"),
         legend.position = "none")
 
-getwd()
+Fig_A2
 
 ggsave("./fig_affMag_dxSP_overTime.jpeg",
        plot = Fig_A2,
@@ -213,7 +221,7 @@ FigB <- ggplot(data=TOTAL %>%
          mutate(dx = fct_recode(dx, # renaming long variables for plotting, applies to plot only
                                 "Fracture - Distal" = "Fracture, Distal Radius",
                                 "Fracture - Proximal" = "Fracture, Clavicle or Proximal Humerus")), 
-       aes(x=outcomepromis_ul.time_numeric, y=outcomenp_magnitude.time_numeric)) +
+       aes(y=outcomepromis_ul.time_numeric, x=outcomenp_magnitude.time_numeric)) +
   geom_point(aes(col=dx, shape=dx), alpha=0.5, size=2.5) +
   stat_smooth(method="lm", se=TRUE, col="black", lty=2)+
   annotate("text", x = 0.5, y = -0.5, 
@@ -240,7 +248,7 @@ FigB <- ggplot(data=TOTAL %>%
         panel.grid.minor = element_blank(),
         strip.text = element_text(size=12, face="bold"),
         legend.position = "right")
-
+FigB
 
 ggsave("./figScatter_PROMIS_v_Magnitude_slopesTOTAL.jpeg",
        plot = FigB,
@@ -261,7 +269,7 @@ FigC <- ggplot(data=WITHIN %>%
                  mutate(dx = fct_recode(dx, # renaming long variables for plotting, applies to plot only
                                         "Fracture - Distal" = "Fracture, Distal Radius",
                                         "Fracture - Proximal" = "Fracture, Clavicle or Proximal Humerus")), 
-               aes(x=outcomepromis_ul.time_numeric, y=outcomenp_magnitude.time_numeric)) +
+               aes(y=outcomepromis_ul.time_numeric, x=outcomenp_magnitude.time_numeric)) +
   geom_point(aes(col=dx, shape=dx), alpha=0.5, size=2.5) +
   stat_smooth(method="lm", se=TRUE, col="black", lty=2)+
   annotate("text", x = 0.5, y = -0.5, 
@@ -288,7 +296,7 @@ FigC <- ggplot(data=WITHIN %>%
         panel.grid.minor = element_blank(),
         strip.text = element_text(size=12, face="bold"),
         legend.position = "right")
-
+FigC
 
 ggsave("./figScatter_PROMIS_v_Magnitude_slopesWITHIN.jpeg",
        plot = FigB,
@@ -323,6 +331,7 @@ final_fig <- (top_row / bottom_row) +
   theme(legend.position = "bottom",
         plot.tag = element_text(face = "bold", size = 14))
 
+final_fig
 ggsave("Figure1_combined.svg", final_fig, width = 9, height = 8)
 
 
@@ -773,7 +782,396 @@ ggsave("MAL_combined.svg", MAL, width = 9, height = 4.5)
 
 
 
-################################################################################
+# ==============================================================================
+# Primary Analysis Figures for Paper -------------------------------------------
+# The figures above are for the supplementary materials comparing our primary 
+# analysis (TOTAL) to the secondary analysis within dx groups (WITHIN). Below,
+# we will make and export the figures for the paper showing slopes and intercepts
+# rather than TOTAL versus WITHIN
+
+
+# Figure 2: PROMIS Correlations Slopes and Interceps ---------------------------
+# 2A: Forest plot of PROMIS with ACCELs ----
+PROMIS<-CORS %>% 
+  filter(clinical=="promis_ul" & type=="total") %>%
+  select(clinical, accel, r_int_int, r_slope_slope, 
+         r_int_int_boot_lo, r_int_int_boot_hi, 
+         r_slope_slope_boot_lo, r_slope_slope_boot_hi) %>%
+  # give the point estimates a suffix so all 6 names share one pattern
+  rename_with(\(x) paste0(x, "_correlation"), c(r_int_int, r_slope_slope)) %>%
+  pivot_longer(
+    cols = starts_with("r_"),
+    names_to = c("coefficient_type", ".value"),
+    names_pattern = "^r_(int_int|slope_slope)_(?:boot_)?(.*)$"
+  ) %>%
+  rename(LL = lo, UL = hi) %>% 
+  mutate(coefficient_type = recode(coefficient_type, 
+                                        int_int="Intercepts",
+                                        slope_slope="Slopes"))
+
+Fig_2A <- ggplot(data=PROMIS, 
+                        aes(x=accel, y=correlation)) +
+  annotate("rect", 
+           xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
+           fill = "grey80", alpha = 0.4) +
+  geom_hline(yintercept = c(-1, -0.5, 0, 0.5, 1.0), 
+             lty=c(1, 2, 2, 2, 1), 
+             col=c("black", "grey40", "black", "grey40", "black"))+
+  geom_errorbar(aes(col=coefficient_type, 
+                    ymin=LL, 
+                    ymax=UL), 
+                width=0.3,
+                position = position_dodge(width=-0.75)) +
+  geom_point(aes(fill=coefficient_type, shape=coefficient_type), size=2,
+             position=position_dodge(width=-0.75))+
+  scale_color_manual(values=okabe_ito[c(2,1)]) + 
+  scale_fill_manual(values=okabe_ito[c(2,1)]) + 
+  scale_shape_manual(values=c(21,24))+
+  scale_x_discrete(limits=rev)+
+  labs(
+    title    = "PROMIS Upper Extremity Correlations",
+    x = NULL,
+    y = "Correlation (r)",
+    color="Coefficient", fill="Coefficient", shape="Coefficient") + 
+  theme_bw()+ coord_flip()+
+  theme(axis.text.y=element_text(size=12),
+        axis.text.x=element_text(size=12, angle=45, hjust=1), 
+        legend.text=element_text(size=12),
+        legend.title=element_text(size=12, face="bold"),
+        axis.title=element_text(size=12, face="bold"),
+        plot.title=element_text(size=12, face="bold", hjust=0),
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(size=12, face="bold"),
+        legend.position = "bottom")
+
+Fig_2A
+
+ggsave("./Figure2A.svg",
+       plot = Fig_2A,
+       scale = 1,
+       width = 6,
+       height = 4.5)
+
+
+# 2B: Scatterplot of Intercepts ----
+d <- CORS %>% 
+  filter(type=="total" & clinical=="promis_ul" & accel=="Aff. Magnitude")
+
+
+Fig_2B <- ggplot(data=TOTAL %>%
+         mutate(dx = fct_recode(dx, # renaming long variables for plotting, applies to plot only
+                                "Fracture - Distal" = "Fracture, Distal Radius",
+                                "Fracture - Proximal" = "Fracture, Clavicle or Proximal Humerus")), 
+       aes(x=outcomenp_magnitude, y=outcomepromis_ul)) +
+  geom_point(aes(col=dx, shape=dx), alpha=0.5, size=2.5) +
+  stat_smooth(method="lm", se=TRUE, col="black", lty=2)+
+  annotate("text", x = -1.5, y = 2.5, 
+           label = paste("r=", round(d$r_int_int, 2), 
+                         ",\n95%CI=[",
+                         round(d$r_int_int_boot_lo, 2), ",", 
+                         round(d$r_int_int_boot_hi,2), "]", sep=""))+
+  scale_color_washu()+
+  scale_fill_washu()+
+  scale_shape_manual(values=c(16, 17, 15, 3, 7, 8, 1))+
+  scale_x_continuous(limits=c(-3,+3))+
+  scale_y_continuous(limits=c(-3,+3))+
+  labs(
+    title    = "Multivariate Intercepts",
+    y = "PROMIS Upper Extremity",
+    x = "Aff. Magnitude"
+  ) + theme_washu_bw()+
+  theme(axis.text.y=element_text(size=12),
+        axis.text.x=element_text(size=12, angle=45, hjust=1), 
+        legend.text=element_text(size=10),
+        legend.title=element_text(size=10, face="bold"),
+        axis.title=element_text(size=12, face="bold"),
+        plot.title=element_text(size=12, face="bold", hjust=0),
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(size=12, face="bold"),
+        legend.position = "right")
+
+
+ggsave("./Figure2B.svg",
+       plot = Fig_2B,
+       scale = 1,
+       width = 6,
+       height = 4)
+
+
+# 2C: Scatterplot of Slopes ----
+Fig_2C <- ggplot(data=TOTAL %>%
+                   mutate(dx = fct_recode(dx, # renaming long variables for plotting, applies to plot only
+                                          "Fracture - Distal" = "Fracture, Distal Radius",
+                                          "Fracture - Proximal" = "Fracture, Clavicle or Proximal Humerus")), 
+                 aes(x=outcomenp_magnitude.time_numeric, y=outcomepromis_ul.time_numeric)) +
+  geom_point(aes(col=dx, shape=dx), alpha=0.5, size=2.5) +
+  stat_smooth(method="lm", se=TRUE, col="black", lty=2)+
+  annotate("text", x = 0.5, y = -0.5, 
+           label = paste("r=", round(d$r_slope_slope, 2), 
+                         ",\n95%CI=[",
+                         round(d$r_slope_slope_boot_lo, 2), ",", 
+                         round(d$r_slope_slope_boot_hi,2), "]", sep=""))+
+  scale_color_washu()+
+  scale_fill_washu()+
+  scale_shape_manual(values=c(16, 17, 15, 3, 7, 8, 1))+
+  scale_x_continuous(limits=c(-1,+1))+
+  scale_y_continuous(limits=c(-1,+1))+
+  labs(
+    title    = "Multivariate Slopes",
+    y = "PROMIS Upper Extremity",
+    x = "Aff. Magnitude"
+  ) + theme_washu_bw()+
+  theme(axis.text.y=element_text(size=12),
+        axis.text.x=element_text(size=12, angle=45, hjust=1), 
+        legend.text=element_text(size=10),
+        legend.title=element_text(size=10, face="bold"),
+        axis.title=element_text(size=12, face="bold"),
+        plot.title=element_text(size=12, face="bold", hjust=0),
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(size=12, face="bold"),
+        legend.position = "right")
+
+Fig_2C
+
+ggsave("./Figure2C.svg",
+       plot = Fig_2C,
+       scale = 1,
+       width = 6,
+       height = 4)
+
+
+# Export Figure 2 Combined ----
+Figure_2 <- (free(Fig_2A) / Fig_2B / Fig_2C) + 
+  # free stretches A to the full width so plot spaced are not constrained
+  plot_layout(heights = c(1.3, 1, 1)) +
+  plot_annotation(tag_levels = c("A")) +
+  theme(plot.tag = element_text(face = "bold", size = 14))
+
+ggsave("./Figure2_PROMIS_correlations.svg",
+       plot = Figure_2,
+       scale = 1,
+       width = 6,
+       height = 12)
+
+
+
+
+
+# Figure 3:  Forestplot of ACS, DASH, and MAL ----------------------------------
+# Figure 3A: ACS Global Correlations ----
+ACS<-CORS %>% 
+  filter(clinical=="acs_globalscore" & type=="total") %>%
+  select(clinical, accel, r_int_int, r_slope_slope, 
+         r_int_int_boot_lo, r_int_int_boot_hi, 
+         r_slope_slope_boot_lo, r_slope_slope_boot_hi) %>%
+  # give the point estimates a suffix so all 6 names share one pattern
+  rename_with(\(x) paste0(x, "_correlation"), c(r_int_int, r_slope_slope)) %>%
+  pivot_longer(
+    cols = starts_with("r_"),
+    names_to = c("coefficient_type", ".value"),
+    names_pattern = "^r_(int_int|slope_slope)_(?:boot_)?(.*)$"
+  ) %>%
+  rename(LL = lo, UL = hi) %>% 
+  mutate(coefficient_type = recode(coefficient_type, 
+                                   int_int="Intercepts",
+                                   slope_slope="Slopes"))
+
+Fig_3A <- ggplot(data=ACS, 
+                 aes(x=accel, y=correlation)) +
+  annotate("rect", 
+           xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
+           fill = "grey80", alpha = 0.4) +
+  geom_hline(yintercept = c(-1, -0.5, 0, 0.5, 1.0), 
+             lty=c(1, 2, 2, 2, 1), 
+             col=c("black", "grey40", "black", "grey40", "black"))+
+  geom_errorbar(aes(col=coefficient_type, 
+                    ymin=LL, 
+                    ymax=UL), 
+                width=0.3,
+                position = position_dodge(width=-0.75)) +
+  geom_point(aes(fill=coefficient_type, shape=coefficient_type), size=2,
+             position=position_dodge(width=-0.75))+
+  scale_color_manual(values=okabe_ito[c(2,1)]) + 
+  scale_fill_manual(values=okabe_ito[c(2,1)]) + 
+  scale_shape_manual(values=c(21,24))+
+  scale_x_discrete(limits=rev)+
+  labs(
+    title    = "ACS Global Correlations",
+    x = NULL,
+    y = "Correlation (r)",
+    color="Coefficient", fill="Coefficient", shape="Coefficient") + 
+  theme_bw()+ coord_flip()+
+  theme(axis.text.y=element_text(size=12),
+        axis.text.x=element_text(size=12, angle=45, hjust=1), 
+        legend.text=element_text(size=12),
+        legend.title=element_text(size=12, face="bold"),
+        axis.title=element_text(size=12, face="bold"),
+        plot.title=element_text(size=12, face="bold", hjust=0),
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(size=12, face="bold"),
+        legend.position = "bottom")
+
+Fig_3A
+
+ggsave("./Figure3A.svg",
+       plot = Fig_3A,
+       scale = 1,
+       width = 6,
+       height = 4.5)
+
+
+
+
+# Figure 3B: DASH Global Correlations ----
+DASH<-CORS %>% 
+  filter(clinical=="dash_dissym" & type=="total") %>%
+  select(clinical, accel, r_int_int, r_slope_slope, 
+         r_int_int_boot_lo, r_int_int_boot_hi, 
+         r_slope_slope_boot_lo, r_slope_slope_boot_hi) %>%
+  # give the point estimates a suffix so all 6 names share one pattern
+  rename_with(\(x) paste0(x, "_correlation"), c(r_int_int, r_slope_slope)) %>%
+  pivot_longer(
+    cols = starts_with("r_"),
+    names_to = c("coefficient_type", ".value"),
+    names_pattern = "^r_(int_int|slope_slope)_(?:boot_)?(.*)$"
+  ) %>%
+  rename(LL = lo, UL = hi) %>% 
+  mutate(coefficient_type = recode(coefficient_type, 
+                                   int_int="Intercepts",
+                                   slope_slope="Slopes"))
+
+Fig_3B <- ggplot(data=DASH, 
+                 aes(x=accel, y=correlation)) +
+  annotate("rect", 
+           xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
+           fill = "grey80", alpha = 0.4) +
+  geom_hline(yintercept = c(-1, -0.5, 0, 0.5, 1.0), 
+             lty=c(1, 2, 2, 2, 1), 
+             col=c("black", "grey40", "black", "grey40", "black"))+
+  geom_errorbar(aes(col=coefficient_type, 
+                    ymin=LL, 
+                    ymax=UL), 
+                width=0.3,
+                position = position_dodge(width=-0.75)) +
+  geom_point(aes(fill=coefficient_type, shape=coefficient_type), size=2,
+             position=position_dodge(width=-0.75))+
+  scale_color_manual(values=okabe_ito[c(2,1)]) + 
+  scale_fill_manual(values=okabe_ito[c(2,1)]) + 
+  scale_shape_manual(values=c(21,24))+
+  scale_x_discrete(limits=rev)+
+  labs(
+    title    = "DASH Correlations",
+    x = NULL,
+    y = "Correlation (r)",
+    color="Coefficient", fill="Coefficient", shape="Coefficient") + 
+  theme_bw()+ coord_flip()+
+  theme(axis.text.y=element_text(size=12),
+        axis.text.x=element_text(size=12, angle=45, hjust=1), 
+        legend.text=element_text(size=12),
+        legend.title=element_text(size=12, face="bold"),
+        axis.title=element_text(size=12, face="bold"),
+        plot.title=element_text(size=12, face="bold", hjust=0),
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(size=12, face="bold"),
+        legend.position = "bottom")
+
+Fig_3B
+
+ggsave("./Figure3B.svg",
+       plot = Fig_3B,
+       scale = 1,
+       width = 6,
+       height = 4.5)
+
+
+
+
+# Figure 3C: MAL- AOU Correlations ----
+MAL<-CORS %>% 
+  filter(clinical=="mal_aou" & type=="total") %>%
+  select(clinical, accel, r_int_int, r_slope_slope, 
+         r_int_int_boot_lo, r_int_int_boot_hi, 
+         r_slope_slope_boot_lo, r_slope_slope_boot_hi) %>%
+  # give the point estimates a suffix so all 6 names share one pattern
+  rename_with(\(x) paste0(x, "_correlation"), c(r_int_int, r_slope_slope)) %>%
+  pivot_longer(
+    cols = starts_with("r_"),
+    names_to = c("coefficient_type", ".value"),
+    names_pattern = "^r_(int_int|slope_slope)_(?:boot_)?(.*)$"
+  ) %>%
+  rename(LL = lo, UL = hi) %>% 
+  mutate(coefficient_type = recode(coefficient_type, 
+                                   int_int="Intercepts",
+                                   slope_slope="Slopes"))
+
+Fig_3C <- ggplot(data=MAL, 
+                 aes(x=accel, y=correlation)) +
+  annotate("rect", 
+           xmin = 2.5, xmax = 6.5, ymin = -Inf, ymax = Inf,
+           fill = "grey80", alpha = 0.4) +
+  geom_hline(yintercept = c(-1, -0.5, 0, 0.5, 1.0), 
+             lty=c(1, 2, 2, 2, 1), 
+             col=c("black", "grey40", "black", "grey40", "black"))+
+  geom_errorbar(aes(col=coefficient_type, 
+                    ymin=LL, 
+                    ymax=UL), 
+                width=0.3,
+                position = position_dodge(width=-0.75)) +
+  geom_point(aes(fill=coefficient_type, shape=coefficient_type), size=2,
+             position=position_dodge(width=-0.75))+
+  scale_color_manual(values=okabe_ito[c(2,1)]) + 
+  scale_fill_manual(values=okabe_ito[c(2,1)]) + 
+  scale_shape_manual(values=c(21,24))+
+  scale_x_discrete(limits=rev)+
+  labs(
+    title    = "Motor Activity Log Correlations",
+    x = NULL,
+    y = "Correlation (r)",
+    color="Coefficient", fill="Coefficient", shape="Coefficient") + 
+  theme_bw()+ coord_flip()+
+  theme(axis.text.y=element_text(size=12),
+        axis.text.x=element_text(size=12, angle=45, hjust=1), 
+        legend.text=element_text(size=12),
+        legend.title=element_text(size=12, face="bold"),
+        axis.title=element_text(size=12, face="bold"),
+        plot.title=element_text(size=12, face="bold", hjust=0),
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(size=12, face="bold"),
+        legend.position = "bottom")
+
+Fig_3C
+
+ggsave("./Figure3C.svg",
+       plot = Fig_3B,
+       scale = 1,
+       width = 6,
+       height = 4.5)
+
+
+
+
+# Export Figure 3 Combined ----
+Figure_3 <- (Fig_3A / Fig_3B / Fig_3C) + 
+  # free stretches A to the full width so plot spaced are not constrained
+  plot_layout(heights = c(1, 1, 1)) +
+  plot_annotation(tag_levels = c("A")) +
+  theme(plot.tag = element_text(face = "bold", size = 14))
+
+ggsave("./Figure3_OtherCorrelations.svg",
+       plot = Figure_3,
+       scale = 1,
+       width = 6,
+       height = 12)
+
+
+
+
+
+
+
+
+
+#===============================================================================
 # Saving Each Model as it's Own .txt File --------------------------------------
 # For ease of reading, we will next export each item from our list of  MODELS
 # saving the multivariate mixed effect model output, the ANOVA table, and 
