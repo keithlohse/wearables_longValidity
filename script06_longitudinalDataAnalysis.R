@@ -19,12 +19,11 @@
 # ==============================================================================
 # Part 0: DEPENDENCIES & VARIABLE DEFINITIONS ----
 # ==============================================================================
-library(lme4)
-library(lmerTest)
+library(nlme)
 library(tidyverse)
 
 # Set the directory
-setwd("C:/Users/kelop/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
+setwd("C:/Users/lohse/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
 list.files()
 
 # load the 5th file from the Wearables Data Analysis pipeline (i.e, "data_allCleanCombined_DATE.csv")
@@ -623,7 +622,6 @@ for (dv in dv_list) {
 # were.
 # =============================================================================
 
-library(nlme)
 
 # -----------------------------------------------------------------------------
 # Helper: stack one clinical + one accel variable into long format
@@ -1913,7 +1911,7 @@ library(future.apply)
 plan(multisession, workers = max(1, parallelly::availableCores() - 1))
 
 
-boot_mv <- function(m, B = 1000, strata = "dx") {
+boot_mv <- function(m, B = 2000, strata = "dx") {
   d <- getData(m)                                   # the data the model was fit to
   d$participant_id <- as.character(d$participant_id)
   
