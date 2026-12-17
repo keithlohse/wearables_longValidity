@@ -23,7 +23,8 @@ library(nlme)
 library(tidyverse)
 
 # Set the directory
-setwd("C:/Users/lohse/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
+#setwd("C:/Users/lohse/Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
+setwd("~/Library/CloudStorage/Box-Box/LangLab/WearableSensorsForULRehab/WU_Only_WearableSensorsForULRehab/Aim2Paper/Aim2paper_analysis")
 list.files()
 
 # load the 5th file from the Wearables Data Analysis pipeline (i.e, "data_allCleanCombined_DATE.csv")
@@ -464,10 +465,11 @@ dat_pca_clean$PC2 <- pca_output$x[, 2] / sd(pca_output$x[, 2])
 head(Dat2)
 head(dat_pca_clean)
 
-Dat2 <- merge(x=Dat2,
-      y=dat_pca_clean %>% 
-        select(participant_id, redcap_event_name, PC1, PC2),
-      by=c("participant_id", "redcap_event_name"))
+
+Dat2 <- merge(x = Dat2,
+              y = dat_pca_clean %>% select(participant_id, redcap_event_name, PC1, PC2),
+              by = c("participant_id", "redcap_event_name"),
+              all.x = TRUE)
 
 
 # Plotting Correlation Matrix ----
@@ -629,9 +631,28 @@ for (dv in dv_list) {
 # Both variables are z-scored (pooled over all visits) before stacking.
 # Correlations are unaffected; it just puts the two outcomes on similar scales,
 # which makes the optimizer much happier. Set scale_vars = FALSE for raw units.
+#
+# Only dx groups in which the clinical measure was actually collected are kept.
+# Without this step, a group with NO clinical data (e.g., Controls for MAL and
+# DASH) still entered the model through its accelerometry rows, and the model
+# then treated that group's clinical scores as missing at random, effectively
+# extrapolating MAL/DASH to people who were never meant to have them.
+# Participants missing the clinical measure WITHIN a group that collected it
+# are kept as ordinary missing data.
 make_long <- function(data, clin, acc, scale_vars = TRUE) {
   id_vars <- c("participant_id", "redcap_event_name", "time_numeric", "dx")
   d <- data[, c(id_vars, clin, acc)]
+  
+  # Drop dx groups with no clinical data at all (before z-scoring, so the
+  # z-scores describe the analysis sample)
+  dx_with_clin <- unique(d$dx[!is.na(d[[clin]])])
+  dropped      <- setdiff(unique(as.character(d$dx)), as.character(dx_with_clin))
+  if (length(dropped) > 0) {
+    message(clin, " / ", acc, ": dropping dx groups with no ", clin, " data: ",
+            paste(dropped, collapse = ", "))
+  }
+  d <- d[d$dx %in% dx_with_clin, ]
+  
   if (scale_vars) {
     d[[clin]] <- as.numeric(scale(d[[clin]]))
     d[[acc]]  <- as.numeric(scale(d[[acc]]))
@@ -1990,5 +2011,5 @@ mv_results_boot[, c("type", "clinical", "accel",
 plan(sequential)  # close the worker sessions
 
 saveRDS(mv_results_boot,  "mv_results_boot.rds")
-# write.csv(mv_results_boot, "mv_results_boot.csv", row.names = FALSE)
+write.csv(mv_results_boot, "mv_results_boot.csv", row.names = FALSE)
 
